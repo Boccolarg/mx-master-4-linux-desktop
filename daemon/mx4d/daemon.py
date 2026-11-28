@@ -150,7 +150,6 @@ class Mx4Daemon:
 
             from .device import (
                 KNOWN_CAPABILITY_MASK,
-                KNOWN_DEVICE_INDEX,
                 KNOWN_HAPTIC_INDEX,
                 KNOWN_REPROG_INDEX,
                 find_mx_master_4_coexist,
@@ -160,8 +159,10 @@ class Mx4Daemon:
                 raw = os.environ.get(name)
                 return int(raw, 0) if raw else default
 
+            raw_index = os.environ.get("MX4_DEVICE_INDEX")
             self.device = find_mx_master_4_coexist(
-                device_index=_envint("MX4_DEVICE_INDEX", KNOWN_DEVICE_INDEX),
+                # The receiver slot: from the env override, else `solaar show`.
+                device_index=int(raw_index, 0) if raw_index else None,
                 haptic_index=_envint("MX4_HAPTIC_INDEX", KNOWN_HAPTIC_INDEX),
                 reprog_index=_envint("MX4_REPROG_INDEX", KNOWN_REPROG_INDEX),
                 hidraw=os.environ.get("MX4_HIDRAW"),
@@ -388,21 +389,21 @@ class Mx4Daemon:
             return
         self._device_lost.set()
         logger.error("MX Master 4 appears to be gone; shutting down")
-        if self._dbus_service is not None:
         from gi.repository import GLib
 
         GLib.idle_add(self._finish_device_lost)
 
     def _finish_device_lost(self) -> bool:
         """Mainloop side of :meth:`_note_device_lost`: emit DeviceLost, quit."""
+        if self._dbus_service is not None:
             try:
                 self._dbus_service.DeviceLost()
             except Exception:  # noqa: BLE001
                 pass
         if self._mainloop is not None:
             self._mainloop.quit()
-
         return False
+
     # -- trigger ---------------------------------------------------------
     # The panel callbacks run on the HID *reader* thread (or, for the hold timer,
     # a Timer thread), NOT the GLib/dbus mainloop. dbus-python and the

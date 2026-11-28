@@ -332,45 +332,63 @@ def find_mx_master_4() -> MX4Device:
 # When Solaar is running it owns the receiver as the registered HID++ software.
 # Our HID++ *request/response* probes (ping, getFeature, read-capabilities) then
 # get a broken pipe — but fire-and-forget *writes* (the haptic "play" packet)
-# still reach the device. So in coexist mode we do NOT probe: we take the device
-# coordinates as given (these are firmware-stable for the model and overridable
-# via env) and operate writes-only. Solaar owns detection, settings and the
-# trigger; we just buzz the motor and read notifications passively.
+# still reach the device. So in coexist mode we do NOT probe. The feature
+# indices are firmware-stable for the model (overridable via env); the DEVICE
+# index is not: it is the receiver slot the mouse was paired into, so it is read
+# from `solaar show`, with KNOWN_DEVICE_INDEX only as a last resort.
 KNOWN_DEVICE_INDEX = 2
 KNOWN_HAPTIC_INDEX = 0x0B
 KNOWN_REPROG_INDEX = 0x0D
 KNOWN_CAPABILITY_MASK = 0x0001003C
 
+# A paired-device line in `solaar show`, e.g. "  1: MX Master 4".
+_SOLAAR_DEVICE_LINE = re.compile(r"^\s+(\d+):\s+(.+?)\s*$")
 
-def bolt_node_from_solaar(timeout: float = 20.0) -> Optional[str]:
-    """Return the Bolt receiver's hidraw node by parsing ``solaar show``.
 
-    Solaar already resolved the correct HID++ interface node, so this is the
-    authoritative way to find it without our own (contending) probing. Returns
-    ``None`` if Solaar is unavailable or the Bolt receiver is not listed.
-    """
+def _solaar_show(timeout: float = 20.0) -> str:
+    """Return ``solaar show`` output, or ``""`` if it cannot be run."""
     try:
-        out = subprocess.run(
+        return subprocess.run(
             ["solaar", "show"], capture_output=True, text=True, timeout=timeout
         ).stdout
     except (OSError, subprocess.SubprocessError) as exc:
         logger.debug("solaar show failed: %s", exc)
-        return None
+        return ""
+
+
+def parse_solaar_show(text: str) -> tuple[Optional[str], Optional[int]]:
+    """Return ``(Bolt receiver hidraw node, MX Master 4 slot)`` from ``solaar show``.
+
+    Solaar already resolved both, so this finds them without our own
+    (contending) probing. Either part is ``None`` when not listed.
+    """
+    node: Optional[str] = None
+    index: Optional[int] = None
     in_bolt = False
-    for line in out.splitlines():
+    for line in text.splitlines():
         low = line.lower()
-        if "receiver" in low and ":" not in low:
-            in_bolt = "bolt" in low
-        if in_bolt:
-            match = re.search(r"device path\s*:\s*(/dev/hidraw\d+)", low)
-            if match:
-                return match.group(1)
-    return None
+        if line[:1].strip() and "receiver" in low and ":" not in low:
+            in_bolt = "bolt" in low  # a new top-level receiver block
+            continue
+        if not in_bolt:
+            continue
+        match = re.search(r"device path\s*:\s*(/dev/hidraw\d+)", low)
+        if match and node is None:
+            node = match.group(1)
+        device = _SOLAAR_DEVICE_LINE.match(line)
+        if device and index is None and TARGET_NAME.lower() in device.group(2).lower():
+            index = int(device.group(1))
+    return node, index
+
+
+def bolt_node_from_solaar(timeout: float = 20.0) -> Optional[str]:
+    """Return the Bolt receiver's hidraw node by parsing ``solaar show``."""
+    return parse_solaar_show(_solaar_show(timeout))[0]
 
 
 def find_mx_master_4_coexist(
     *,
-    device_index: int = KNOWN_DEVICE_INDEX,
+    device_index: Optional[int] = None,
     haptic_index: int = KNOWN_HAPTIC_INDEX,
     reprog_index: int = KNOWN_REPROG_INDEX,
     hidraw: Optional[str] = None,
@@ -378,12 +396,26 @@ def find_mx_master_4_coexist(
     """Bind to the MX Master 4 WITHOUT any HID++ probing (Solaar coexist).
 
     Resolves the receiver node from ``hidraw`` (override), else ``solaar show``,
-    else the first Bolt receiver node in sysfs. Opens the transport (which only
-    starts a passive reader) and returns an :class:`MX4Device` with the given
-    coordinates. No request/response is performed, so this never contends with a
-    running Solaar.
+    else the first Bolt receiver node in sysfs, and the device index from
+    ``device_index`` (override), else ``solaar show``, else
+    :data:`KNOWN_DEVICE_INDEX`. Opens the transport (which only starts a
+    passive reader). No request/response is performed, so this never contends
+    with a running Solaar.
     """
-    node = hidraw or bolt_node_from_solaar()
+    solaar_node: Optional[str] = None
+    solaar_index: Optional[int] = None
+    if not hidraw or device_index is None:
+        solaar_node, solaar_index = parse_solaar_show(_solaar_show())
+    if device_index is None:
+        device_index = solaar_index
+    if device_index is None:
+        device_index = KNOWN_DEVICE_INDEX
+        logger.warning(
+            "Solaar coexist: could not read the MX Master 4's receiver slot from "
+            "`solaar show`; assuming index %d (set MX4_DEVICE_INDEX to override)",
+            device_index,
+        )
+    node = hidraw or solaar_node
     if not node:
         nodes = list_receiver_nodes()
         node = nodes[0] if nodes else None
