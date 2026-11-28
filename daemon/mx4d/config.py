@@ -421,8 +421,8 @@ def load_config(path: str = CONFIG_PATH, *, write_defaults: bool = True) -> Mx4C
 # [radial:<id>] section the overlay already knows how to show:
 #
 #   [app_rings]
-#   code = editor
-#   antigravity = editor
+#   com.microsoft.vscode = editor
+#   antigravity-ide = editor
 #
 # Read on every trigger (cached by mtime) so edits apply without a restart,
 # the same way the overlay re-reads its rings on every show.

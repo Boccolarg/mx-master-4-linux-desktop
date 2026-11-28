@@ -302,7 +302,7 @@ default_menu = default
 count = 6               ; + 1/id, 1/label, 1/icon, 1/command … per segment
 
 [app_rings]             ; per-app rings: window class = ring id
-code = editor           ; a tap over VS Code shows [radial:editor]
+com.microsoft.vscode = editor  ; a tap over VS Code shows [radial:editor]
 
 [overlay]
 command = mx4-radial    ; how the daemon lazily launches the overlay

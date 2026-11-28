@@ -137,8 +137,8 @@ to a ring id in `[app_rings]`, and define that ring as `[radial:<id>]`:
 
 ```ini
 [app_rings]
-code = editor          ; VS Code
-antigravity = editor   ; the same ring for another editor
+com.microsoft.vscode = editor   ; VS Code (older releases: code)
+antigravity-ide = editor        ; the same ring for another editor
 
 [radial:editor]
 center/label = Command Palette
@@ -153,8 +153,9 @@ count = 2
 2/command = mx4-keys ctrl+j
 ```
 
-`xprop WM_CLASS` (then click the window) shows an app's class; either of the two names
-works, in any case. `mx4-keys` sends a keyboard shortcut to the app once the ring has
+To find an app's name, tap the panel over it and run
+`journalctl --user -u mx4desktop | grep "focused app"`, or run `xprop WM_CLASS` and click
+the window; either of the two names works, in any case. `mx4-keys` sends a keyboard shortcut to the app once the ring has
 closed (X11; needs `xdotool`). Edits apply on the next tap, no restart needed. Apps
 without their own ring keep the main one.
 

@@ -186,7 +186,7 @@ center/icon    = utilities-system-monitor
 default_menu   = default  ; menu id passed to Overlay.Show() on a trigger press
 
 [app_rings]               ; per-app rings: window class = ring id
-code = editor             ; a tap over VS Code opens [radial:editor]
+com.microsoft.vscode = editor  ; a tap over VS Code opens [radial:editor]
 
 [overlay]
 command = mx4-radial      ; how the daemon lazily launches the overlay process;
@@ -209,8 +209,10 @@ if any app is listed, looks up the focused window: `_NET_ACTIVE_WINDOW` and its
 through `FocusChanged` in a Wayland session. The first of the window's class
 names (instance, then class; case-insensitive) with an entry picks the ring id
 handed to `Overlay.Show()`; the overlay shows `[radial:<id>]`. Without a match
-the tap ring is used as before. The window is only looked up when some app has
-a ring, so the feature costs nothing until it is configured.
+the tap ring is used as before, and the log names the app ("focused app ... has
+no ring of its own"), which is the easiest way to find the name to map. The
+window is only looked up when some app has a ring, so the feature costs nothing
+until it is configured.
 
 ## Known limitations / honest notes
 

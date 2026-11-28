@@ -491,7 +491,12 @@ class Mx4Daemon:
             if ring:
                 logger.info("focused app %s -> ring %r", names[0], ring)
                 return ring
-            logger.debug("focused app %s has no ring of its own", names or "unknown")
+            # INFO on purpose: this is how users find the name to put in
+            # [app_rings] (journalctl --user -u mx4desktop | grep "focused app").
+            logger.info(
+                "focused app %s has no ring of its own",
+                " / ".join(names) if names else "unknown",
+            )
         return self.config.trigger_tap_menu or None
 
     def _buzz_trigger(self) -> None:
