@@ -107,6 +107,11 @@ class Mx4Config:
     ambient_enabled: bool
     quiet_hours_enabled: bool
     debounce_interval: float
+    # Apply each source's ``intensity`` before it buzzes. The MX4 has only ONE
+    # haptic level, shared with the thumb panel's own feedback and set by tools
+    # like Familiar, so this changes the mouse's global haptic strength. Off by
+    # default: ambient buzzes then play at whatever level the user has set.
+    per_source_intensity: bool
     # per-source
     sources: dict[str, SourceConfig]
     # [trigger]
@@ -151,6 +156,7 @@ class Mx4Config:
         _set(p, "ambient", "enabled", _b(self.ambient_enabled))
         _set(p, "ambient", "quiet_hours", _b(self.quiet_hours_enabled))
         _set(p, "ambient", "debounce_interval", str(self.debounce_interval))
+        _set(p, "ambient", "per_source_intensity", _b(self.per_source_intensity))
         for kind, sc in self.sources.items():
             section = "source:%s" % kind
             _set(p, section, "enabled", _b(sc.enabled))
@@ -194,13 +200,27 @@ def _set(parser: configparser.ConfigParser, section: str, key: str, value: str) 
     parser.set(section, key, value)
 
 
+def _new_parser() -> configparser.ConfigParser:
+    """A parser that keeps values verbatim (no ``%`` interpolation).
+
+    Commands and URLs legitimately contain ``%`` (``date +%H:%M``, ``%20``);
+    configparser's default interpolation raises on those and the daemon
+    would fail to start. The overlay and settings window read values
+    verbatim too (common/RawIni.h).
+    """
+    return configparser.ConfigParser(interpolation=None)
+
+
 def _default_parser() -> configparser.ConfigParser:
     """Build a parser pre-populated with all default values."""
-    p = configparser.ConfigParser()
+    p = _new_parser()
     p["ambient"] = {
         "enabled": "true",
         "quiet_hours": "false",
         "debounce_interval": "0.12",
+        # Off: never change the mouse's global haptic level for ambient events
+        # (see Mx4Config.per_source_intensity).
+        "per_source_intensity": "false",
     }
     # Per-source defaults: notification (alert), focus (subtle), sound (knock).
     p["source:%s" % KIND_NOTIFICATION] = {
@@ -319,6 +339,7 @@ def _build(parser: configparser.ConfigParser) -> Mx4Config:
         ambient_enabled=getbool("ambient", "enabled"),
         quiet_hours_enabled=getbool("ambient", "quiet_hours"),
         debounce_interval=getfloat("ambient", "debounce_interval"),
+        per_source_intensity=getbool("ambient", "per_source_intensity"),
         sources=sources,
         divert_panel=parse_divert_panel(get("trigger", "divert_panel")),
         trigger_waveform=get("trigger", "waveform"),
@@ -347,13 +368,13 @@ def load_config(path: str = CONFIG_PATH, *, write_defaults: bool = True) -> Mx4C
     :param write_defaults: write a fully-populated default file on first run so
         users have something to edit.
     """
-    parser = configparser.ConfigParser()
+    parser = _new_parser()
     if os.path.exists(path):
         try:
             parser.read(path, encoding="utf-8")
         except (OSError, configparser.Error) as exc:
             logger.warning("could not read %s (%s); using defaults", path, exc)
-            parser = configparser.ConfigParser()
+            parser = _new_parser()
     config = _build(parser)
     if write_defaults and not os.path.exists(path):
         try:

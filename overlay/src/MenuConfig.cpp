@@ -1,9 +1,10 @@
 #include "MenuConfig.h"
 
+#include "RawIni.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
-#include <QSettings>
 #include <QStandardPaths>
 
 namespace mx4 {
@@ -158,31 +159,32 @@ void MenuConfig::loadBuiltinDefault()
     };
 }
 
-bool MenuConfig::loadFromGroup(QSettings &ini, const QString &groupName)
+bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
 {
-    ini.beginGroup(groupName);
-
-    // If the group is effectively empty, treat as "not present".
-    const int count = ini.value(QStringLiteral("count"), 0).toInt();
-    if (count <= 0 && ini.childKeys().isEmpty()
-        && ini.childGroups().isEmpty()) {
-        ini.endGroup();
+    // If the group is absent or empty, treat it as "not present".
+    if (!ini.hasKeys(groupName)) {
         return false;
     }
+    // Values are read verbatim (configparser semantics), so quotes reach
+    // splitCommand intact and commas / ';' are ordinary characters.
+    const auto value = [&](const QString &key, const QVariant &fallback = QVariant()) {
+        return ini.value(groupName, key, fallback);
+    };
+    const int count = value(QStringLiteral("count"), 0).toInt();
 
     // Center: defaults to auto-detected task manager so the contract
     // (center == task manager) holds even if config omits the center. A
     // "center/submenu" key turns the center into a drill-down instead.
     const QStringList defaultTaskMgr = detectTaskManager();
     const QString centerSubmenu =
-        ini.value(QStringLiteral("center/submenu")).toString().trimmed();
+        value(QStringLiteral("center/submenu")).toString().trimmed();
     const QString centerCmd =
-        ini.value(QStringLiteral("center/command")).toString();
+        value(QStringLiteral("center/command")).toString();
     m_center = MenuItem{
         QStringLiteral("center"),
-        ini.value(QStringLiteral("center/label"),
+        value(QStringLiteral("center/label"),
                   QStringLiteral("Task Manager")).toString(),
-        ini.value(QStringLiteral("center/icon"),
+        value(QStringLiteral("center/icon"),
                   QStringLiteral("utilities-system-monitor")).toString(),
         QStringLiteral("command"),
         centerCmd.isEmpty() ? defaultTaskMgr : splitCommand(centerCmd),
@@ -196,15 +198,15 @@ bool MenuConfig::loadFromGroup(QSettings &ini, const QString &groupName)
     m_segments.clear();
     for (int i = 1; i <= count; ++i) {
         const QString p = QString::number(i) + QLatin1Char('/');
-        const QString cmd = ini.value(p + QStringLiteral("command")).toString();
+        const QString cmd = value(p + QStringLiteral("command")).toString();
         const QString sub =
-            ini.value(p + QStringLiteral("submenu")).toString().trimmed();
+            value(p + QStringLiteral("submenu")).toString().trimmed();
         MenuItem item{
-            ini.value(p + QStringLiteral("id"),
+            value(p + QStringLiteral("id"),
                       QStringLiteral("slot%1").arg(i)).toString(),
-            ini.value(p + QStringLiteral("label"),
+            value(p + QStringLiteral("label"),
                       QStringLiteral("Slot %1").arg(i)).toString(),
-            ini.value(p + QStringLiteral("icon"),
+            value(p + QStringLiteral("icon"),
                       QStringLiteral("application-x-executable")).toString(),
             cmd.isEmpty() ? QStringLiteral("noop") : QStringLiteral("command"),
             splitCommand(cmd),
@@ -217,7 +219,6 @@ bool MenuConfig::loadFromGroup(QSettings &ini, const QString &groupName)
         }
         m_segments.push_back(item);
     }
-    ini.endGroup();
 
     if (m_segments.isEmpty()) {
         // Config had a center but no segments: keep the default ring so the
@@ -237,7 +238,7 @@ void MenuConfig::loadFromIniOrDefault()
         return;
     }
 
-    QSettings ini(path, QSettings::IniFormat);
+    const RawIni ini = RawIni::load(path);
 
     // A non-"default" menu id selects [radial:<id>] first; "default" (or a
     // missing per-id section) falls back to [radial], then the built-in default.

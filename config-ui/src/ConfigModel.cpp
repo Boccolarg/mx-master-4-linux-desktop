@@ -1,12 +1,13 @@
 #include "ConfigModel.h"
 
+#include "RawIni.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QLoggingCategory>
 #include <QProcess>
 #include <QSaveFile>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QTextStream>
 
@@ -15,143 +16,6 @@ Q_LOGGING_CATEGORY(lcConfig, "mx4.config")
 namespace mx4 {
 
 namespace {
-
-// -- configparser-compatible ordered INI ------------------------------------
-// A minimal ordered INI model that round-trips with Python's configparser AND
-// the overlay's QSettings reader: LITERAL section names (e.g. '[source:focus]')
-// and LITERAL '/' in keys (e.g. 'center/command', '1/id'). Order of first
-// appearance is preserved so unknown keys/sections survive a save unmoved.
-class Ini
-{
-public:
-    // Set (or insert) key=value under section, preserving insertion order.
-    void set(const QString &section, const QString &key, const QString &value)
-    {
-        Section &sec = sectionRef(section);
-        for (auto &kv : sec.entries) {
-            if (kv.first == key) {
-                kv.second = value;
-                return;
-            }
-        }
-        sec.entries.append({key, value});
-    }
-
-    // Drop the numeric '<n>/...' segment keys and 'count' from [radial] so a
-    // shrunken menu leaves no stale higher-index slots. center/* + default_menu
-    // and any unknown keys are kept.
-    void removeRadialSegmentKeys()
-    {
-        const int idx = indexOf(QStringLiteral("radial"));
-        if (idx < 0) {
-            return;
-        }
-        QList<QPair<QString, QString>> kept;
-        for (const auto &kv : m_sections[idx].entries) {
-            const QString &k = kv.first;
-            if (k == QLatin1String("count")) {
-                continue; // rewritten below
-            }
-            // Drop keys whose first '/'-segment is a number ('3/id' etc.).
-            const int slash = k.indexOf(QLatin1Char('/'));
-            bool numericSlot = false;
-            if (slash > 0) {
-                k.left(slash).toInt(&numericSlot);
-            }
-            if (numericSlot) {
-                continue;
-            }
-            kept.append(kv);
-        }
-        m_sections[idx].entries = kept;
-    }
-
-    // Serialize in configparser's style: "[section]\nkey = value\n\n".
-    bool write(const QString &path) const
-    {
-        QSaveFile f(path);
-        if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            return false;
-        }
-        QTextStream out(&f);
-        for (int i = 0; i < m_sections.size(); ++i) {
-            const Section &sec = m_sections.at(i);
-            out << QLatin1Char('[') << sec.name << QLatin1Char(']') << '\n';
-            for (const auto &kv : sec.entries) {
-                out << kv.first << QStringLiteral(" = ") << kv.second << '\n';
-            }
-            out << '\n';
-        }
-        out.flush();
-        return f.commit();
-    }
-
-private:
-    struct Section
-    {
-        QString name;
-        QList<QPair<QString, QString>> entries;
-    };
-
-    int indexOf(const QString &name) const
-    {
-        for (int i = 0; i < m_sections.size(); ++i) {
-            if (m_sections.at(i).name == name) {
-                return i;
-            }
-        }
-        return -1;
-    }
-    Section &sectionRef(const QString &name)
-    {
-        const int i = indexOf(name);
-        if (i >= 0) {
-            return m_sections[i];
-        }
-        m_sections.append(Section{name, {}});
-        return m_sections.last();
-    }
-
-    QList<Section> m_sections;
-    friend Ini parseRawIni(const QString &path);
-};
-
-// Parse an existing INI into the ordered model, preserving unknown content.
-// Comment/blank lines are dropped (as configparser does on write); keys keep
-// their literal text (no escaping), so 'center/command' and '[source:focus]'
-// pass through verbatim.
-Ini parseRawIni(const QString &path)
-{
-    Ini ini;
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return ini; // absent/unreadable -> empty model (defaults get written)
-    }
-    QTextStream in(&f);
-    QString current;
-    while (!in.atEnd()) {
-        QString line = in.readLine();
-        const QString trimmed = line.trimmed();
-        if (trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#'))
-            || trimmed.startsWith(QLatin1Char(';'))) {
-            continue;
-        }
-        if (trimmed.startsWith(QLatin1Char('[')) && trimmed.endsWith(QLatin1Char(']'))) {
-            current = trimmed.mid(1, trimmed.size() - 2);
-            ini.sectionRef(current); // create empty section, keep order
-            continue;
-        }
-        const int eq = line.indexOf(QLatin1Char('='));
-        if (eq < 0 || current.isEmpty()) {
-            continue;
-        }
-        const QString key = line.left(eq).trimmed();
-        const QString value = line.mid(eq + 1).trimmed();
-        ini.set(current, key, value);
-    }
-    return ini;
-}
-
 
 // The full, ORDERED waveform name set. Mirrors daemon/mx4d/haptics.py WAVEFORMS
 // (name -> index); kept in index order so the picker reads naturally. Which of
@@ -292,11 +156,15 @@ void ConfigModel::load()
 {
     const QString path = configPath();
     const bool exists = QFileInfo::exists(path);
-    QSettings ini(path, QSettings::IniFormat);
+    // RawIni, not QSettings: QSettings mangles commas, quotes and ';'
+    // in values (see common/RawIni.h), and we would write that back.
+    const RawIni ini = RawIni::load(path);
 
     // [ambient]
     m_ambientEnabled = toBool(ini.value(QStringLiteral("ambient/enabled")), true);
     m_quietHours = toBool(ini.value(QStringLiteral("ambient/quiet_hours")), false);
+    m_perSourceIntensity =
+        toBool(ini.value(QStringLiteral("ambient/per_source_intensity")), false);
     m_debounceInterval =
         ini.value(QStringLiteral("ambient/debounce_interval"), 0.12).toDouble();
     // Global haptic level: our own preserved key (daemon ignores unknown keys);
@@ -425,22 +293,17 @@ bool ConfigModel::save()
     const QString path = configPath();
     QDir().mkpath(QFileInfo(path).absolutePath());
 
-    // CRITICAL: we DO NOT write via QSettings IniFormat here, because QSettings
-    // escapes section names ('[source:focus]' -> '[source%3Afocus]') and uses
-    // '\' as the key subgroup separator ('center\command'). The Python daemon
-    // (configparser) needs LITERAL '[source:focus]' and 'center/command', so a
-    // QSettings-written file is unreadable by the daemon. We therefore emit a
-    // configparser-compatible INI by hand. (Reading via QSettings is fine — it
-    // parses both the literal and the escaped forms; only its WRITING diverges.)
-    //
-    // Unknown sections/keys are preserved: we parse the existing raw file into
-    // an ordered model, override only the keys we manage, then re-serialize.
-    Ini ini = parseRawIni(path);
+    // Write with RawIni (configparser's layout: literal '[source:focus]' and
+    // 'center/command', verbatim values). Unknown sections/keys survive: we
+    // load the existing file, override only the keys we manage, re-serialize.
+    RawIni ini = RawIni::load(path);
 
     ini.set(QStringLiteral("ambient"), QStringLiteral("enabled"),
             boolStr(m_ambientEnabled));
     ini.set(QStringLiteral("ambient"), QStringLiteral("quiet_hours"),
             boolStr(m_quietHours));
+    ini.set(QStringLiteral("ambient"), QStringLiteral("per_source_intensity"),
+            boolStr(m_perSourceIntensity));
     ini.set(QStringLiteral("ambient"), QStringLiteral("debounce_interval"),
             QString::number(m_debounceInterval));
     ini.set(QStringLiteral("ambient"), QStringLiteral("haptic_level"),
@@ -463,7 +326,7 @@ bool ConfigModel::save()
     // [radial] center + default + the segment list. We first drop any stale
     // numeric '<n>/...' keys (from a previously larger menu) so a removed slot
     // never lingers, then rewrite count + 1..count.
-    ini.removeRadialSegmentKeys();
+    ini.removeSlotKeys(QStringLiteral("radial"));
     ini.set(QStringLiteral("radial"), QStringLiteral("center/command"),
             m_centerCommand);
     ini.set(QStringLiteral("radial"), QStringLiteral("center/label"),
@@ -563,6 +426,11 @@ void ConfigModel::setQuietHours(bool v)
 {
     if (m_quietHours == v) return;
     m_quietHours = v; markDirty(); emit changed();
+}
+void ConfigModel::setPerSourceIntensity(bool v)
+{
+    if (m_perSourceIntensity == v) return;
+    m_perSourceIntensity = v; markDirty(); emit changed();
 }
 void ConfigModel::setDebounceInterval(double v)
 {

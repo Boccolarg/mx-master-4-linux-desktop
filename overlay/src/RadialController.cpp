@@ -4,6 +4,7 @@
 
 #include <QLoggingCategory>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QVariantMap>
 #include <QtMath>
 
@@ -17,6 +18,32 @@ namespace {
 // origin before releasing therefore cancels the pick. The daemon only begins a
 // flick well past this, so in practice a segment is highlighted almost at once.
 constexpr qreal kFlickMinMag = 120.0;
+
+// When the overlay runs as a systemd service (INVOCATION_ID is set), a plainly
+// detached child stays in the service's cgroup, and stopping or restarting the
+// service kills it (KillMode=control-group): every app opened from the ring
+// would die with the overlay. Launch through `systemd-run --user --scope`
+// instead, so each app gets its own scope in app.slice, like a desktop launcher.
+// Returns the program + arguments to hand to QProcess::startDetached.
+QStringList launchArgv(const QString &program, const QStringList &args)
+{
+    if (!qEnvironmentVariableIsSet("INVOCATION_ID")) {
+        return QStringList{program} + args;
+    }
+    const QString systemdRun =
+        QStandardPaths::findExecutable(QStringLiteral("systemd-run"));
+    if (systemdRun.isEmpty()) {
+        return QStringList{program} + args;
+    }
+    return QStringList{systemdRun,
+                       QStringLiteral("--user"),
+                       QStringLiteral("--scope"),
+                       QStringLiteral("--quiet"),
+                       QStringLiteral("--collect"),
+                       QStringLiteral("--slice=app.slice"),
+                       QStringLiteral("--")}
+           + QStringList{program} + args;
+}
 } // namespace
 
 RadialController::RadialController(DaemonHaptics *haptics, QObject *parent)
@@ -177,7 +204,8 @@ void RadialController::launch(const MenuItem &item)
     const QString program = item.argv.first();
     const QStringList args = item.argv.mid(1);
     qCInfo(lcRadial) << "launching" << item.id << program << args;
-    const bool ok = QProcess::startDetached(program, args);
+    const QStringList argv = launchArgv(program, args);
+    const bool ok = QProcess::startDetached(argv.first(), argv.mid(1));
     if (!ok) {
         qCWarning(lcRadial) << "failed to start" << program
                             << "(not on PATH?) for action" << item.id;

@@ -57,6 +57,9 @@ class ConfigModel : public QObject
     // [ambient]
     Q_PROPERTY(bool ambientEnabled READ ambientEnabled WRITE setAmbientEnabled NOTIFY changed)
     Q_PROPERTY(bool quietHours READ quietHours WRITE setQuietHours NOTIFY changed)
+    // Off by default: per-source intensity changes the mouse's ONE global
+    // haptic level (shared with the thumb panel and tools like Familiar).
+    Q_PROPERTY(bool perSourceIntensity READ perSourceIntensity WRITE setPerSourceIntensity NOTIFY changed)
     Q_PROPERTY(double debounceInterval READ debounceInterval WRITE setDebounceInterval NOTIFY changed)
 
     // Global haptic level (0..100). Persisted as our own [ambient] haptic_level
@@ -101,6 +104,7 @@ public:
 
     bool ambientEnabled() const { return m_ambientEnabled; }
     bool quietHours() const { return m_quietHours; }
+    bool perSourceIntensity() const { return m_perSourceIntensity; }
     double debounceInterval() const { return m_debounceInterval; }
     int hapticLevel() const { return m_hapticLevel; }
     QString divertPanel() const { return m_divertPanel; }
@@ -119,6 +123,7 @@ public:
 
     void setAmbientEnabled(bool v);
     void setQuietHours(bool v);
+    void setPerSourceIntensity(bool v);
     void setDebounceInterval(double v);
     void setHapticLevel(int v);
     void setDivertPanel(const QString &v);
@@ -183,6 +188,7 @@ private:
     // [ambient]
     bool m_ambientEnabled = true;
     bool m_quietHours = false;
+    bool m_perSourceIntensity = false;
     double m_debounceInterval = 0.12;
     int m_hapticLevel = 60;
     // [trigger] — tri-state "auto"/"true"/"false" (default "auto").

@@ -63,6 +63,9 @@ set(MX4_CONFIG_SOURCES
 
 add_executable(mx4-config ${MX4_CONFIG_SOURCES})
 
+# Shared header-only code (RawIni: configparser-compatible config.ini access).
+target_include_directories(mx4-config PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../common)
+
 target_link_libraries(mx4-config PRIVATE
     Qt6::Core
     Qt6::Gui

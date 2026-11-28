@@ -78,6 +78,13 @@ ApplicationWindow {
                     Accessible.name: text
                     onToggled: Config.quietHours = checked
                 }
+                Switch {
+                    text: qsTr("Per-source intensity (changes the mouse's global haptic strength)")
+                    checked: Config.perSourceIntensity
+                    enabled: Config.ambientEnabled
+                    Accessible.name: text
+                    onToggled: Config.perSourceIntensity = checked
+                }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -135,7 +142,8 @@ ApplicationWindow {
                         RowLayout {
                             Layout.fillWidth: true
                             Layout.leftMargin: 24
-                            enabled: modelData.enabled
+                            // Only applied with per-source intensity on.
+                            enabled: modelData.enabled && Config.perSourceIntensity
                             Label {
                                 text: qsTr("Intensity")
                                 Layout.preferredWidth: 136

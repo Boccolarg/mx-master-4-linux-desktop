@@ -11,7 +11,6 @@
 #include <QQuickView>
 #include <QQuickWindow>
 #include <QScreen>
-#include <QSettings>
 #include <QTimer>
 #include <QtGlobal>
 
@@ -21,6 +20,7 @@
 #include "OverlayService.h"
 #include "PlatformWindow.h"
 #include "RadialController.h"
+#include "RawIni.h"
 
 Q_LOGGING_CATEGORY(lcMain, "mx4.main")
 
@@ -69,7 +69,7 @@ public:
 constexpr int kMinRingOpacityPct = 20;
 constexpr int kDefaultRingOpacityPct = 82;
 
-bool iniBool(const QSettings &ini, const QString &key, bool fallback)
+bool iniBool(const RawIni &ini, const QString &key, bool fallback)
 {
     const QString s = ini.value(key).toString().trimmed().toLower();
     if (s.isEmpty()) {
@@ -84,7 +84,7 @@ bool iniBool(const QSettings &ini, const QString &key, bool fallback)
 
 void applyAppearance(QQuickView *view)
 {
-    const QSettings ini(MenuConfig::configPath(), QSettings::IniFormat);
+    const RawIni ini = RawIni::load(MenuConfig::configPath());
     bool ok = false;
     int pct = ini.value(QStringLiteral("radial/opacity"), kDefaultRingOpacityPct)
                   .toInt(&ok);
