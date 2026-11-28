@@ -66,13 +66,12 @@ connection (and so it can hold a Wayland surface the daemon should not).
 | Module | Role |
 |---|---|
 | `hidpp.py` | the only code that touches the wire: HID++ 2.0 transport, request/response matching, background reader, feature resolution via ROOT |
-| `device.py` | locate the MX Master 4 (scan receivers, match name) + the Solaar-coexist bind path; resolve feature indices |
+| `device.py` | locate the MX Master 4 (scan the receiver's HID++ interface, match name); resolve feature indices |
 | `haptics.py` | `HapticEngine` — capability gating, level get/set, the proven fire-and-forget play packet, debounce |
 | `trigger.py` | `TriggerWatcher` — divert the Actions Ring panel (`0x1B04`), decode press/release, **always restore** on stop |
 | `daemon.py` | wires it all together under a GLib mainloop; the device-I/O worker; the session D-Bus object |
 | `overlay.py` | `OverlayController` — lazy-launch the overlay and call `Show`, never blocking the mainloop |
 | `config.py` | typed view over the INI; defaults; task-manager auto-detection; configparser-compatible save |
-| `solaar.py` | dependency-light `/proc` scan: is a long-lived Solaar background app running? |
 | `sources/` | ambient event producers: `notifications.py`, `focus.py`, `sounds.py` |
 
 **Overlay — `overlay/src/`**
@@ -237,10 +236,7 @@ sequenceDiagram
    `0x01A0`) is diverted, the daemon distinguishes a **tap** from a
    **press-and-hold** (threshold `[trigger] hold_threshold`); each summons a
    configurable menu (`tap_menu` / `hold_menu`, both the default ring by
-   default) — a Solaar *rule* can't tell a tap from a hold, which is why the raw
-   events are needed. **Standalone** the daemon owns the divert itself; **under
-   Solaar** Solaar must own the divert (set the *Haptic* control to *Diverted*)
-   and the daemon listens passively — see §7.
+   default). The daemon owns the divert itself — see §7.
 2. **`mx4-show`** — a tiny `dbus-send` wrapper (`packaging/bin/mx4-show`) calling
    `Daemon.ShowMenu`; bind it to any keyboard/mouse shortcut.
 3. **D-Bus `ShowMenu(menuId)`** — the programmatic entry the others use, and the
@@ -248,55 +244,25 @@ sequenceDiagram
 
 ---
 
-## 7. Solaar coexistence (the `divert_panel` tri-state)
+## 7. Capturing the panel (`divert_panel`)
 
-The project is **Solaar-first with a self-sufficient standalone fallback**: the
-standalone path never hard-depends on Solaar; Solaar integration is purely
-additive. When Solaar runs it owns the receiver as the registered HID++
-software, so our **request/response** probes (detection, capability read,
-`set_level`) get a broken pipe — but fire-and-forget **writes** and passive
-**notification reads** still work. Two consequences:
+`[trigger] divert_panel` decides whether the daemon captures (diverts) the
+Actions Ring panel:
 
-* **Haptics** in coexist do **no probing**: the daemon takes the
-  (firmware-stable, env-overridable) device coordinates as given and plays
-  writes-only, against a preset capability mask.
-* **The trigger** divert is a *settings* change, not a one-shot command — and on
-  this firmware it does **not** land via a fire-and-forget write while Solaar
-  holds the device (verified on hardware: the control stays `Regular`, so no
-  `divertedButtonsEvent` is emitted). So in coexist the daemon does **not** try
-  to divert; it **listens passively**. The divert must be owned by Solaar — set
-  the *Haptic* control to *Diverted* (Key/Button Diversion). The kernel then
-  broadcasts the press/release notifications to *every* reader of the hidraw
-  node, so the daemon hears them and runs its own tap/hold timer.
+* `auto` (the default) or `true` — the daemon diverts the panel, together with
+  raw-XY reporting, via a confirmed HID++ request. Tap, hold and flick work out
+  of the box. The divert is re-applied whenever the receiver reports that the
+  mouse reconnected, and always restored on shutdown.
+* `false` — the daemon never touches the panel and only listens, in case
+  another tool diverts it. Haptics, ambient mapping and overlay control still
+  work.
 
-```mermaid
-stateDiagram-v2
-    [*] --> divert_panel
-    divert_panel --> Listen: false
-    divert_panel --> Auto: auto
-    divert_panel --> Force: true
-
-    state Auto {
-        [*] --> running
-        running: Solaar running?
-        running --> Confirmed: no — standalone capture
-        running --> Passive: yes — Solaar owns the divert
-        Confirmed: divert via request/response\n(awaits the device reply)
-        Passive: do NOT divert,listen passively\n(divert Haptic in Solaar to use the panel)
-    }
-    Force: force confirmed divert\n(assumes Solaar isn't holding the device)
-    Listen: do NOT divert,listen passively\nfor whatever Solaar diverts
-
-    Auto --> [*]: tap / hold summon the ring
-    Force --> [*]
-    Listen --> [*]
-```
-
-`true`/`false` keep their legacy bool meaning. `auto` (the default) captures the
-panel **only standalone**; under Solaar it listens passively (Solaar owns the
-divert). In **all** cases the daemon still does haptics + ambient mapping +
-overlay control, and the daemon never leaves a panel **it** diverted still
-diverted at shutdown (the standalone capture path restores on stop).
+**Only one HID++ manager can own the receiver.** Solaar or Logi Options+ running
+at the same time would fight over the divert, so quit them. Tools that only
+divert *other* controls, such as Familiar for the buttons and wheels, coexist
+fine: replies are matched by software id, so each program only takes its own.
+(An earlier "Solaar coexistence" mode, which deferred the panel to a running
+Solaar, was removed in this fork.)
 
 ---
 
@@ -322,7 +288,7 @@ waveform = HAPPY_ALERT  ; critical urgency upgrades to SHARP_COLLISION
 intensity = 70
 
 [trigger]
-divert_panel = auto     ; auto (capture standalone / listen under Solaar) | true | false
+divert_panel = auto     ; auto / true = capture the panel | false = never touch it
 waveform = HAPPY_ALERT  ; played on a trigger press
 
 [radial]
@@ -363,17 +329,16 @@ additionally on systemd) and installs the KWin focus-bridge **only on Plasma**
   `SHARP/DAMP/SUBTLE_COLLISION`, `HAPPY_ALERT`, and an undocumented `0x10`.
   `COMPLETED`, `WAVE`, `JINGLE`, … are silently ignored. Always gate + fall back.
 - **`hidraw` node numbers are volatile** across reboots/re-pairing — never
-  hardcode them; the daemon auto-detects (or reads the node from Solaar in
-  coexist mode). `MX4_HIDRAW` / `MX4_DEVICE_INDEX` override deterministically.
+  hardcode them; the daemon auto-detects the receiver's HID++ interface.
+  `MX4_HIDRAW` / `MX4_DEVICE_INDEX` override deterministically.
 - **`BecomeMonitor` on the shared bus is fatal** — it makes the connection
   receive-only and kills the daemon's own bus name. Use a private connection.
 - **All blocking HID I/O must leave the GLib mainloop** (the device-I/O worker),
   or notification dispatch stalls and `set_level` times out.
-- **Solaar contention is asymmetric:** request/response gets a broken pipe under
-  a running Solaar, but fire-and-forget writes and passive reads coexist fine —
-  this is exactly what coexist mode exploits.
-- **The Solaar `haptic-play` CLI is broken** (`TypeError: Unable to marshal str
-  as an array`) — irrelevant to us; we send the raw packet.
+- **Never probe the receiver's non-HID++ interfaces.** A write there fails with
+  EPIPE and the stall also fails the *next* write on the receiver, even another
+  program's. The scan only opens nodes whose report descriptor declares the
+  HID++ reports (0x10/0x11).
 - **Wayland overlay must be window type `toolbar`** (not `dock`) or it receives
   no keyboard (Escape-to-dismiss breaks).
 - **Trigger-divert restore on shutdown may need a retry** — attempt 1 can time

@@ -22,7 +22,7 @@ def test_defaults():
     c = default_config()
     assert c.ambient_enabled is True
     assert c.quiet_hours_enabled is False
-    # divert_panel is now a TRI-STATE; the default is "auto" (defer to Solaar).
+    # divert_panel keeps its tri-state spelling; the default "auto" captures.
     assert c.divert_panel == DIVERT_AUTO
     # Trigger default is a firmware-supported waveform (COMPLETED is NOT in the
     # observed MX4 capability mask 0x0001003C).

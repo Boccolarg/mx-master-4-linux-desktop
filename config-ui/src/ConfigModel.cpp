@@ -316,8 +316,8 @@ bool ConfigModel::save()
         ini.set(sec, QStringLiteral("intensity"), QString::number(s.intensity));
     }
 
-    // Write the tri-state verbatim (normalised); NEVER via boolStr(), or "auto"
-    // would degrade to "false" and the Solaar-defer behaviour would be lost.
+    // Write the value verbatim (normalised); NEVER via boolStr(), which would
+    // turn "auto" into "false" and stop the panel from being captured.
     ini.set(QStringLiteral("trigger"), QStringLiteral("divert_panel"),
             divertTriState(m_divertPanel));
     ini.set(QStringLiteral("trigger"), QStringLiteral("waveform"),

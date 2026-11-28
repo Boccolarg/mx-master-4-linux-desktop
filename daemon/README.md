@@ -164,25 +164,17 @@ waveform = DAMP_COLLISION
 intensity = 50
 
 [trigger]
-divert_panel = auto       ; TRI-STATE — who captures (diverts) the Actions Ring:
-                          ;   auto  = standalone (no Solaar): the daemon captures
-                          ;           the panel itself, so a tap and a hold both
-                          ;           summon the ring out of the box. With Solaar
-                          ;           running the daemon does NOT capture (Solaar
-                          ;           owns the divert) and listens passively — see
-                          ;           "Tap vs. hold" below. This is the default.
-                          ;   true  = force confirmed capture even under Solaar
-                          ;           (assumes Solaar isn't really holding it).
-                          ;   false = never capture; just listen passively for
-                          ;           whatever Solaar diverts (+ haptics/overlay).
-                          ;           Legacy true/false values keep their meaning.
+divert_panel = auto       ; capture (divert) the Actions Ring panel:
+                          ;   auto / true = the daemon captures the panel, so a
+                          ;           tap and a hold both summon the ring (default)
+                          ;   false = never capture; only listen, for a panel
+                          ;           another tool diverts (+ haptics/overlay)
 waveform = HAPPY_ALERT    ; buzz played when the ring opens
 hold_threshold = 0.4      ; seconds; a press held longer counts as a "hold"
 tap_menu =                ; menu id a tap opens   (empty = the default menu)
 hold_menu =               ; menu id a hold opens  (empty = the default menu)
 flick = true              ; enable thumb-slide (flick-to-pick + media seek-scrub);
-                          ; only matters with raw-XY reporting on (Solaar
-                          ; "Mouse Gestures" mode), inert otherwise
+                          ; uses the raw-XY reporting enabled with the capture
 flick_start = 260         ; raw-sensor displacement a press must accumulate
                           ; before it counts as a flick rather than a tap/hold
 
@@ -238,16 +230,14 @@ pytest -q        # 79 tests
 They cover request framing / func_byte math, response demux, getFeature parsing,
 the waveform table + capability gating + fallback, the play-packet byte
 contract, setCidReporting param construction, press/tap/hold detection, the
-coexist fire-and-forget divert + passive listen, config defaults + persistence
-(incl. the `divert_panel` tri-state + bool back-compat), Solaar
-background-process detection, the auto capture decision, and task-manager
-detection.
+passive listen-only mode, config defaults + persistence (incl. the
+`divert_panel` values + bool back-compat), and task-manager detection.
 
-### Tap vs. hold, and Solaar coexistence
+### Tap vs. hold
 
 Diverting the Actions Ring panel (`0x1B04`, CID `0x01A0`) is what lets the daemon
-tell a **tap** from a **press-and-hold** — a Solaar *rule* only sees one
-activation and cannot. A tap and a hold each summon a (configurable) radial menu;
+tell a **tap** from a **press-and-hold**. A tap and a hold each summon a
+(configurable) radial menu;
 by default both open the default ring (Task Manager center + an auto-detected
 application launcher). The hold cut-off is `[trigger] hold_threshold` seconds.
 
@@ -256,26 +246,11 @@ daemon watches the raw-XY reporting for a slide past `[trigger] flick_start`
 displacement and drives the overlay's flick-to-pick ring (or the media panel's
 seek-scrub) instead of a plain hold. Gated by `[trigger] flick`; see the root
 [`README.md`](../README.md#enable-flick--seek-scrub) for the raw-XY reporting
-prerequisite (set by the daemon when standalone; Solaar "Mouse Gestures" mode
-under Solaar) and `tests/test_daemon.py` for the
+prerequisite (the daemon enables it together with the capture) and
+`tests/test_daemon.py` for the
 flick/seek-scrub state-transition coverage.
 
-**Only one process can own the divert.** The daemon cheaply scans `/proc` for
-Solaar (never importing `logitech_receiver`; `False` when absent), and:
-
-- **Standalone (no Solaar)** — with `divert_panel = auto` (or `true`) the daemon
-  captures the panel itself via confirmed HID++ writes. Tap/hold work out of the
-  box; nothing else is needed.
-- **With Solaar running** — Solaar holds the receiver, so a confirmed divert
-  broken-pipes and a fire-and-forget divert does **not** stick on this firmware
-  (verified on hardware). Under Solaar the daemon therefore does **not** divert;
-  it **listens passively** for the diverted events. To use the panel, divert the
-  **Haptic** control in Solaar once — *Solaar → your mouse → Key/Button Diversion
-  → Haptic → Diverted* — which also disables Logitech's native ring on that panel
-  (this one replaces it). The kernel broadcasts the HID++ notification to every
-  reader of the hidraw node, so the daemon hears the events Solaar's divert
-  produces and runs its own tap/hold timer on them. Alternatively, stop Solaar
-  and let the daemon capture the panel standalone.
-
-In short: `auto` picks standalone-capture / Solaar-listen automatically; `false`
-forces listen-only; `true` forces confirmed capture even under Solaar.
+**Only one HID++ manager can own the receiver.** Quit Solaar (or Logi
+Options+) while the daemon runs: two programs fighting over the divert leave the
+panel in whatever state the last writer chose. With `divert_panel = false` the
+daemon never touches the panel and only listens, in case another tool diverts it.

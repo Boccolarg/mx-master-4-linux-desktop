@@ -83,12 +83,6 @@ override_dh_auto_install:
 	install -d $(DESTDIR)/usr/share/kwin/scripts/mx4-focus-bridge
 	cp -r packaging/kwin/metadata.json packaging/kwin/contents \
 	  $(DESTDIR)/usr/share/kwin/scripts/mx4-focus-bridge/
-	# --- Solaar helper files (opt-in data; user runs setup manually) ------
-	install -d $(DESTDIR)/usr/share/mx4desktop/solaar
-	cp packaging/solaar/setup-solaar.sh packaging/solaar/mx4-rules.yaml \
-	   packaging/solaar/README.md \
-	   $(DESTDIR)/usr/share/mx4desktop/solaar/
-	chmod 0755 $(DESTDIR)/usr/share/mx4desktop/solaar/setup-solaar.sh
 
 # Nothing to test at package-build time (Qt/HID need a session + hardware).
 override_dh_auto_test:

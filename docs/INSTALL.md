@@ -167,19 +167,16 @@ fits how you want to use the mouse:
 2. **The haptic touch panel — this REPLACES what the panel does today.** Diverting the
    panel to open the ring *takes it over*, so it stops doing whatever it did before
    (e.g. a window/focus action). Enable only if you want the panel to *be* the ring:
-   - Standalone: `[trigger] divert_panel = true` (the daemon captures the panel itself).
-   - Solaar-first: `divert_panel = auto` (default — when Solaar is running the daemon
-     does **not** divert; divert the *Haptic* control in Solaar once and the daemon
-     listens for it, giving you tap **and** hold). No Solaar rule needed — see
-     `packaging/solaar/README.md`.
+   - `[trigger] divert_panel = auto` (the default; `true` is the same) — the daemon
+     captures the panel itself, giving you tap **and** hold. Don't run Solaar alongside
+     it: two HID++ managers fight over the receiver.
 
 3. **Directly, for testing:** `mx4-show` (or the raw `dbus-send … ShowMenu`).
 
 > **A mouse button stopped doing its old job?** That's the panel/control having been
-> *diverted* for the ring. Restore it: set `[trigger] divert_panel = false` (and, if you
-> used the Solaar path, set its diversion back to *Regular* in Solaar's UI), then trigger
-> the ring with `mx4-show` on a hotkey instead. `divert_panel = auto` only diverts the
-> panel when Solaar is **not** running; `false` guarantees the panel is never touched.
+> *diverted* for the ring. Restore it: set `[trigger] divert_panel = false`, then trigger
+> the ring with `mx4-show` on a hotkey instead. `false` guarantees the panel is never
+> touched (the daemon still listens, in case another tool diverts it).
 
 ---
 
