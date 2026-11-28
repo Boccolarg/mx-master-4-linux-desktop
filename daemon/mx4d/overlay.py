@@ -129,6 +129,11 @@ class OverlayController:
                 logger.debug("could not watch the overlay bus name", exc_info=True)
 
     # -- public API ------------------------------------------------------
+    def update_config(self, *, overlay_command: str, default_menu: str) -> None:
+        """Apply a reloaded ``[overlay] command`` and ``[radial] default_menu``."""
+        self._overlay_command = overlay_command
+        self._default_menu = default_menu or "default"
+
     def show_menu(self, menu_id: Optional[str] = None) -> bool:
         """Ensure the overlay is up and show ``menu_id`` (async; never blocks).
 

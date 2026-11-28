@@ -112,6 +112,7 @@ stop.
 |---|---|---|---|
 | `PlayHaptic` | method | `s -> b` | Play a waveform by name or index (e.g. overlay tick). The blocking HID++ write is dispatched to the device-I/O worker; returns whether the request was accepted/queued. |
 | `SetLevel` | method | `i -> b` | Set the global haptic level (0..100). Dispatched to the device-I/O worker; returns whether the request was accepted/queued. |
+| `ReloadConfig` | method | `-> b` | Re-read `config.ini` now and apply it; returns whether the file parsed (a broken file keeps the running config). The daemon also checks the file every second, so hand edits apply by themselves; the settings window calls this to apply its changes at once. |
 | `ShowMenu` | method | `s -> b` | Raise the radial overlay for the given menu id (empty → what a tap opens: the focused app's ring from `[app_rings]`, else `[trigger] tap_menu`, else `[radial] default_menu`). Does exactly what an Actions-Ring press does for the overlay, so it is testable without a physical panel tap. Non-blocking. |
 | `GetCapabilities` | method | `() -> u` | Return the device's haptic capability bitmask. `mx4-config`'s `DaemonBridge` uses this to grey out waveforms the firmware doesn't support. |
 | `FocusChanged` | method | `s -> b` | Native-Wayland focus bridge: the opt-in `mx4-focus-bridge` KWin script calls this with the newly-focused app id so the daemon can drive the focus-change ambient source without `_NET_ACTIVE_WINDOW` (which pure-Wayland clients don't surface). |

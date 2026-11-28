@@ -101,7 +101,8 @@ Familiar restarts later. On Cinnamon, `mx4-session-start` also starts an enabled
 ## Configuration
 
 Settings live in `~/.config/mx4desktop/config.ini` (created on first run) and are also
-editable from the `mx4-config` GUI. Highlights:
+editable from the `mx4-config` GUI. The daemon applies changes to the file within a
+second, no restart needed. Highlights:
 
 ```ini
 [trigger]

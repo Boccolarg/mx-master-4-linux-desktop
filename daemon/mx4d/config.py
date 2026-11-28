@@ -219,10 +219,31 @@ class Mx4Config:
         # [overlay]: how the daemon lazily launches the radial overlay process.
         _set(p, "overlay", "command", self.overlay_command)
 
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            p.write(fh)
+        write_parser_atomically(p, path)
         logger.debug("saved config to %s", path)
+
+
+def write_parser_atomically(parser: configparser.ConfigParser, path: str) -> None:
+    """Write ``parser`` to ``path`` via a temp file and a rename.
+
+    The daemon re-reads the file when it changes, and the overlay on every
+    show; an in-place write could be read half-done.
+    """
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    tmp = os.path.join(directory, ".%s.%d.tmp" % (os.path.basename(path), os.getpid()))
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            parser.write(fh)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _b(value: bool) -> str:
@@ -393,17 +414,23 @@ def default_config() -> Mx4Config:
     return _build(_default_parser())
 
 
-def load_config(path: str = CONFIG_PATH, *, write_defaults: bool = True) -> Mx4Config:
+def load_config(
+    path: str = CONFIG_PATH, *, write_defaults: bool = True, strict: bool = False
+) -> Mx4Config:
     """Load the config from ``path``, creating it with defaults if absent.
 
     :param write_defaults: write a fully-populated default file on first run so
         users have something to edit.
+    :param strict: raise instead of falling back to defaults when the file
+        cannot be read or parsed (a live reload keeps the running config).
     """
     parser = _new_parser()
     if os.path.exists(path):
         try:
             parser.read(path, encoding="utf-8")
         except (OSError, configparser.Error) as exc:
+            if strict:
+                raise
             logger.warning("could not read %s (%s); using defaults", path, exc)
             parser = _new_parser()
     config = _build(parser)
