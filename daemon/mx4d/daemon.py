@@ -29,11 +29,10 @@ import threading
 import time
 from typing import Optional
 
-from .config import DIVERT_AUTO, DIVERT_FALSE, DIVERT_TRUE, Mx4Config, load_config
+from .config import DIVERT_FALSE, Mx4Config, load_config
 from .device import MX4Device, find_mx_master_4
 from .haptics import HapticEngine
 from .overlay import OverlayController
-from .solaar import solaar_running
 from .sources import (
     KIND_FOCUS,
     KIND_NOTIFICATION,
@@ -96,12 +95,12 @@ class Mx4Daemon:
         self.trigger: Optional[TriggerWatcher] = None
         self.sources: list[Source] = []
         self._dbus_service = None
+        # Session bus + our claimed name (see _claim_bus_name); None without D-Bus.
+        self._bus = None
+        self._bus_name = None
         self._overlay: Optional[OverlayController] = None
         self._mainloop = None
         self._shutdown_done = False
-        # True when Solaar owns the device: we skip all HID++ request/response
-        # (detection, capability read, set_level) and do writes-only haptics.
-        self._coexist = False
 
         # Device-I/O worker: ALL haptic writes (which may block on a HID++
         # round-trip) run here, never on the GLib/dbus mainloop thread. The
@@ -120,8 +119,9 @@ class Mx4Daemon:
         # on the GLib mainloop, so no lock is needed.
         self._overlay_visible = False
         # Net thumb-slide accumulated during the current press, in raw sensor
-        # units. Only ever advanced when raw-XY reporting is on (Solaar "Mouse
-        # Gestures" mode); reset on each press. Touched on the HID reader thread.
+        # units. Only ever advanced when raw-XY reporting is on (the daemon
+        # enables it when it captures the panel); reset on each press. Touched on
+        # the HID reader thread.
         self._flick_dx = 0
         self._flick_dy = 0
         # Gesture state machine for the current press (see _PRESS_* above), how
@@ -134,74 +134,27 @@ class Mx4Daemon:
     # -- setup -----------------------------------------------------------
     def setup(self) -> None:
         """Find the device, build the engine, trigger and sources."""
-        # Resolve (and LOG) the Solaar-defer / capture decision BEFORE opening the
-        # device. The decision is purely process-based (Solaar detection) and so
-        # is device-independent; resolving it first means the "Solaar detected ->
-        # deferring" log line always appears even if the MX4 is deeply asleep and
-        # the subsequent device probe blocks/retries.
+        # Resolve (and LOG) the capture decision before opening the device, so
+        # it is logged even if the MX4 is asleep and the probe retries.
         divert = self._resolve_divert() if self.enable_trigger else False
 
-        # Coexist when Solaar is running and we are not forced standalone. Solaar
-        # holds the receiver as the HID++ software, so our request/response probes
-        # would get a broken pipe; we skip them and do writes-only haptics.
-        self._coexist = self.config.divert_panel != DIVERT_TRUE and solaar_running()
-        if self._coexist:
-            import os
-
-            from .device import (
-                KNOWN_CAPABILITY_MASK,
-                KNOWN_HAPTIC_INDEX,
-                KNOWN_REPROG_INDEX,
-                find_mx_master_4_coexist,
-            )
-
-            def _envint(name: str, default: int) -> int:
-                raw = os.environ.get(name)
-                return int(raw, 0) if raw else default
-
-            raw_index = os.environ.get("MX4_DEVICE_INDEX")
-            self.device = find_mx_master_4_coexist(
-                # The receiver slot: from the env override, else `solaar show`.
-                device_index=int(raw_index, 0) if raw_index else None,
-                haptic_index=_envint("MX4_HAPTIC_INDEX", KNOWN_HAPTIC_INDEX),
-                reprog_index=_envint("MX4_REPROG_INDEX", KNOWN_REPROG_INDEX),
-                hidraw=os.environ.get("MX4_HIDRAW"),
-            )
-            mask = _envint("MX4_CAPABILITY_MASK", KNOWN_CAPABILITY_MASK)
-            self.haptics = HapticEngine(
-                self.device.transport,
-                self.device.haptic_index,
-                min_interval=self.config.debounce_interval,
-                preset_capabilities=mask,
-            )
-            logger.info(
-                "Solaar coexist: skipped HID++ detection + capability read "
-                "(preset mask 0x%08X); haptics writes-only, Solaar owns settings "
-                "+ trigger",
-                mask,
-            )
-        else:
-            self.device = find_mx_master_4()
-            self.haptics = HapticEngine(
-                self.device.transport,
-                self.device.haptic_index,
-                min_interval=self.config.debounce_interval,
-            )
-            # Read capabilities once up front (cached; gates all plays).
-            self.haptics.read_capabilities()
+        self.device = find_mx_master_4()
+        self.haptics = HapticEngine(
+            self.device.transport,
+            self.device.haptic_index,
+            min_interval=self.config.debounce_interval,
+        )
+        # Read capabilities once up front (cached; gates all plays).
+        self.haptics.read_capabilities()
 
         if self.enable_trigger:
             # Capture (divert) so we can distinguish a tap from a press-and-hold
-            # and summon the ring. We only capture standalone (no Solaar), where
-            # confirmed HID++ writes work; under Solaar (_coexist) we do NOT
-            # divert (divert=False) and instead listen passively for the events
-            # Solaar's own divert produces. ``confirm`` is therefore only ever
-            # exercised in the standalone capture path.
+            # and summon the ring. With divert_panel = false we only listen, for
+            # a panel that some other tool diverts.
             self.trigger = TriggerWatcher(
                 self.device.transport,
                 self.device.reprog_index,
                 divert=divert,
-                confirm=not self._coexist,
                 listen=not divert,
                 hold_threshold=self.config.trigger_hold_threshold,
                 on_press=self._on_trigger_press,
@@ -218,40 +171,19 @@ class Mx4Daemon:
         """Whether the daemon itself captures (diverts) the Actions Ring panel.
 
         Diverting the panel is what turns a tap and a press-and-hold into the
-        raw press/release events the daemon times — a Solaar *rule* only sees a
-        single activation and cannot tell a tap from a hold.
+        raw press/release events the daemon times.
 
-        * ``false`` -> never capture. The daemon listens passively (so it still
-          reacts when *another* process — e.g. Solaar — diverts the panel) and
-          provides haptics + ambient + overlay only.
-        * ``auto`` (the default):
-            - **no Solaar running** -> capture with confirmed HID++ writes; a
-              tap and a hold work out of the box (the standalone path).
-            - **Solaar running** -> do NOT capture. Solaar owns the receiver, so
-              a confirmed divert would get a broken pipe and a fire-and-forget
-              divert does not stick on this firmware (verified on hardware). The
-              daemon listens passively instead; to use the panel, divert the
-              "Haptic" control in Solaar once (Key/Button Diversion -> Haptic ->
-              Diverted), or stop Solaar to let the daemon capture it standalone.
-        * ``true`` -> force confirmed capture even under Solaar (assumes Solaar
-          is not really holding the device; otherwise the divert broken-pipes).
+        * ``auto`` (the default) or ``true`` -> capture it.
+        * ``false`` -> never capture. The daemon only listens (so it still reacts
+          if another tool diverts the panel) and provides haptics + overlay.
         """
-        mode = self.config.divert_panel
-        if mode == DIVERT_FALSE:
+        if self.config.divert_panel == DIVERT_FALSE:
             logger.info(
-                "trigger.divert_panel=false -> leaving the Actions Ring panel to "
-                "Solaar (the daemon provides haptics + overlay only)"
+                "trigger.divert_panel=false -> not capturing the Actions Ring panel "
+                "(listening only; haptics + overlay still work)"
             )
             return False
-        if mode == DIVERT_AUTO and solaar_running():
-            logger.info(
-                "Solaar detected -> not capturing the Actions Ring panel (Solaar "
-                "owns the divert). Listening passively; to use the panel, divert "
-                "the 'Haptic' control in Solaar (Key/Button Diversion -> Haptic "
-                "-> Diverted), or stop Solaar to capture it standalone"
-            )
-            return False
-        logger.info("capturing the Actions Ring panel for tap/hold (standalone)")
+        logger.info("capturing the Actions Ring panel for tap/hold")
         return True
 
     def _build_sources(self) -> None:
@@ -361,10 +293,6 @@ class Mx4Daemon:
         Failures are logged at debug WITHOUT a traceback so the log is not
         spammed on the hot path.
         """
-        if self._coexist:
-            # set_level is a HID++ round-trip; under Solaar it would contend.
-            # Solaar owns the level here — skip and let plays use it as-is.
-            return
         level = max(0, min(100, int(level)))
         if not force and self._last_level == level:
             return
@@ -434,7 +362,7 @@ class Mx4Daemon:
         opens the ring; in FLICK we stream the slide vector to the ring; in MEDIA
         we stream it to the seek-scrub. Cheap, GIL-safe work only — every overlay
         call is marshalled to the mainloop. Fires solely when raw-XY reporting is
-        enabled (Solaar "Mouse Gestures" mode), so it is inert when off.
+        enabled on the panel (the daemon does that when it captures it).
         """
         self._raw_seen += 1
         if self._raw_seen == 1:
@@ -658,6 +586,12 @@ class Mx4Daemon:
     # -- run -------------------------------------------------------------
     def run(self) -> int:
         """Set up everything and enter the GLib mainloop. Returns exit code."""
+        if not self._claim_bus_name():
+            logger.warning(
+                "another mx4d already owns %s; not starting a second daemon",
+                DBUS_BUS_NAME,
+            )
+            return 0
         self.setup()
         self._start_dbus()
 
@@ -718,16 +652,40 @@ class Mx4Daemon:
         """
         return 1 if self._device_lost.is_set() else 0
 
-    def _start_dbus(self) -> None:
-        """Claim the session bus name and publish the daemon object."""
+    def _claim_bus_name(self) -> bool:
+        """Own our D-Bus name before touching the mouse; False if it is taken.
+
+        Claimed with do_not_queue, so a second daemon (autostart plus an
+        enabled unit, a manual start, ...) learns at once that one is already
+        running and exits before diverting the panel: two daemons would fight
+        over it. Without a usable session bus we carry on (D-Bus is optional).
+        """
         try:
             import dbus
+            import dbus.exceptions
             import dbus.mainloop.glib
             import dbus.service
-
+        except ImportError:
+            return True
+        try:
             dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
             bus = dbus.SessionBus()
-            name = dbus.service.BusName(DBUS_BUS_NAME, bus)
+            self._bus_name = dbus.service.BusName(DBUS_BUS_NAME, bus, do_not_queue=True)
+            self._bus = bus
+        except dbus.exceptions.NameExistsException:
+            return False
+        except Exception as exc:  # noqa: BLE001 - no session bus: run without it
+            logger.warning("no usable session D-Bus (%s); continuing without it", exc)
+        return True
+
+    def _start_dbus(self) -> None:
+        """Publish the daemon object on the name claimed by _claim_bus_name."""
+        if self._bus is None or self._bus_name is None:
+            logger.warning("no session D-Bus name; D-Bus service not published")
+            return
+        try:
+            bus = self._bus
+            name = self._bus_name
             service_cls = _make_dbus_service_class()
             self._dbus_service = service_cls(self, bus, name)
             # Overlay control shares this connection (its async Show/Hide calls

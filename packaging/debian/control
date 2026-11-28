@@ -36,8 +36,7 @@ Depends: ${shlibs:Depends},
          dbus-bin | dbus
 Recommends: liblayershellqtinterface6 | liblayershellqtinterface5,
             qdbus-qt6
-Suggests: pulseaudio-utils | pipewire-bin,
-          solaar
+Suggests: pulseaudio-utils | pipewire-bin
 Description: Native haptics and Actions Ring for the Logitech MX Master 4
  mx-master-4-desktop adds native HID++ haptic feedback and an on-demand
  "Actions Ring" radial menu overlay for the Logitech MX Master 4 mouse on

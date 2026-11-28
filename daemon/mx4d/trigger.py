@@ -8,16 +8,12 @@ delivered to us as a ``0x1B04`` ``divertedButtonsEvent`` notification (function
 CIDs; ``0x0000`` means none. A press is "our CID appeared", a release is "our
 CID disappeared".
 
-When the control additionally has **raw-XY reporting** enabled (it is then in
-Solaar's "Mouse Gestures" mode, i.e. ``divert-keys = 2``), the firmware ALSO
-emits a ``divertedRawXYEvent`` (function ``0x01``) on every sensor movement
+When the control additionally has **raw-XY reporting** enabled (we set it
+together with the divert; Solaar calls this "Mouse Gestures" mode), the firmware
+ALSO emits a ``divertedRawXYEvent`` (function ``0x01``) on every sensor movement
 while the control is held. Its payload is two signed big-endian 16-bit
 displacements ``dx``/``dy`` beginning at report offset 4. We surface these to
-``on_raw_xy`` so the daemon can drive a flick/scrub interaction. We never enable
-raw-XY ourselves under Solaar (a confirmed write broken-pipes and a
-fire-and-forget one does not stick on this firmware); Solaar owns that setting
-and the kernel broadcasts the events to our hidraw reader just like the button
-events, so we read them passively.
+``on_raw_xy`` so the daemon can drive a flick/scrub interaction.
 
 We **always** restore the control to non-diverted on shutdown (stop(), atexit,
 and a signal handler installed by the daemon) so the user's mouse is left clean.
@@ -170,7 +166,6 @@ class TriggerWatcher:
         *,
         cid: int = ACTIONS_RING_CID,
         divert: bool = True,
-        confirm: bool = True,
         listen: bool = False,
         hold_threshold: float = HOLD_THRESHOLD_DEFAULT,
         on_press: Optional[PressCallback] = None,
@@ -186,15 +181,10 @@ class TriggerWatcher:
         :param cid: the control id to capture (default the Actions Ring panel).
         :param divert: if ``True``, divert the control so its presses arrive as
             HID++ notifications. Maps to config key ``trigger.divert_panel``.
-        :param confirm: if ``True`` the (un)divert is a request/response that
-            awaits the device's reply (standalone). If ``False`` it is sent
-            fire-and-forget via a raw write — used in Solaar coexist mode, where
-            a request/response would get a broken pipe but a write still lands,
-            so we can still capture the panel without contending with Solaar.
         :param listen: if ``True`` (and ``divert`` is ``False``) subscribe to the
             control's notifications WITHOUT diverting it — for the case where
-            something else (Solaar) has already diverted the panel and we only
-            want to read the broadcast press/release events.
+            another tool has already diverted the panel and we only want to read
+            the broadcast press/release events.
         :param hold_threshold: seconds a press must be held to count as a hold
             rather than a tap (see :data:`HOLD_THRESHOLD_DEFAULT`).
         :param on_press: called with the CID on every press (gesture start).
@@ -204,15 +194,13 @@ class TriggerWatcher:
             ``hold_threshold`` (fires while still held, before release).
         :param on_release: called with the CID on every release (gesture end).
         :param on_raw_xy: called with ``(dx, dy)`` on each divertedRawXYEvent
-            while the panel is held — only ever fires when raw-XY reporting is
-            enabled on the control (Solaar "Mouse Gestures" mode). Inert
-            otherwise, so wiring it is free when the feature is off.
+            while the panel is held — fires when raw-XY reporting is enabled on
+            the control, which it is whenever we divert it. Inert otherwise.
         """
         self.transport = transport
         self.reprog_index = reprog_index
         self.cid = cid
         self.divert = divert
-        self.confirm = confirm
         self.listen = listen
         self.hold_threshold = hold_threshold
         self.on_press = on_press
@@ -238,8 +226,8 @@ class TriggerWatcher:
         """Begin capturing the control: optionally divert it, then subscribe.
 
         :returns: ``True`` if the watcher is now listening, ``False`` if it has
-            nothing to do (neither diverting nor listening) or a confirmed
-            divert was rejected by the device (logged, non-fatal).
+            nothing to do (neither diverting nor listening) or the divert was
+            rejected by the device (logged, non-fatal).
         """
         if not self.divert and not self.listen:
             logger.info("trigger disabled by config; panel left native")
@@ -249,8 +237,8 @@ class TriggerWatcher:
                 return True
             if self.divert and not self._set_divert(True):
                 return False
-            # Subscribe whether we diverted (standalone / coexist-write) or are
-            # only listening to a divert another process (Solaar) set up.
+            # Subscribe whether we diverted or only listen to a divert another
+            # tool set up.
             self.transport.add_notification_callback(
                 self._on_notification, self.reprog_index
             )
@@ -267,11 +255,7 @@ class TriggerWatcher:
                 atexit.register(self.stop)
                 self._atexit_registered = True
             if self.divert:
-                logger.info(
-                    "capturing Actions Ring CID 0x%04X (%s)",
-                    self.cid,
-                    "confirmed" if self.confirm else "fire-and-forget coexist",
-                )
+                logger.info("capturing Actions Ring CID 0x%04X", self.cid)
             else:
                 logger.info(
                     "listening for Actions Ring CID 0x%04X (passive; another "
@@ -281,36 +265,19 @@ class TriggerWatcher:
             return True
 
     def _set_divert(self, divert: bool) -> bool:
-        """Send setCidReporting to (un)divert the control.
-
-        Confirmed mode awaits the device reply and reports failure. Coexist mode
-        sends the packet fire-and-forget (no reply awaited), so it lands without
-        contending with a running Solaar's request/response traffic.
-        """
+        """Send setCidReporting to (un)divert the control; True on success."""
         params = build_set_cid_reporting_params(self.cid, divert=divert)
-        if self.confirm:
-            try:
-                self.transport.call(
-                    self.reprog_index,
-                    REPROG_FN_SET_CID_REPORTING,
-                    *params,
-                    long=True,
-                )
-                return True
-            except (HidppError, HidppTimeout, OSError) as exc:
-                logger.error(
-                    "failed to %sdivert CID 0x%04X: %s",
-                    "" if divert else "un-",
-                    self.cid,
-                    exc,
-                )
-                return False
         try:
-            self.transport.write_raw(self._divert_packet(params))
+            self.transport.call(
+                self.reprog_index,
+                REPROG_FN_SET_CID_REPORTING,
+                *params,
+                long=True,
+            )
             return True
-        except OSError as exc:
+        except (HidppError, HidppTimeout, OSError) as exc:
             logger.error(
-                "failed to write %sdivert for CID 0x%04X: %s",
+                "failed to %sdivert CID 0x%04X: %s",
                 "" if divert else "un-",
                 self.cid,
                 exc,
@@ -318,7 +285,7 @@ class TriggerWatcher:
             return False
 
     def _divert_packet(self, params: list[int]) -> bytes:
-        """Build the long ``setCidReporting`` report for a fire-and-forget write."""
+        """Build the long ``setCidReporting`` report (last-resort restore write)."""
         header = [
             LONG_REPORT_ID,
             self.transport.device_index,
@@ -332,9 +299,8 @@ class TriggerWatcher:
 
         Cancels any pending hold timer and unsubscribes first. A listen-only
         watcher never diverted, so it has nothing to restore. When we did
-        divert: confirmed mode retries the restore a few times then falls back
-        to a fire-and-forget write; coexist mode is fire-and-forget from the
-        start. Leaving the user's mouse clean is the priority.
+        divert, the restore is retried a few times and then sent once more as a
+        fire-and-forget write. Leaving the user's mouse clean is the priority.
         """
         with self._lock:
             if not self._started:
@@ -351,25 +317,24 @@ class TriggerWatcher:
             )
 
             params = build_set_cid_reporting_params(self.cid, divert=False)
-            if self.confirm:
-                for attempt in range(RESTORE_ATTEMPTS):
-                    try:
-                        self.transport.call(
-                            self.reprog_index,
-                            REPROG_FN_SET_CID_REPORTING,
-                            *params,
-                            long=True,
-                        )
-                        logger.info("restored CID 0x%04X to non-diverted", self.cid)
-                        return
-                    except (HidppError, HidppTimeout, OSError) as exc:
-                        logger.debug(
-                            "restore attempt %d for CID 0x%04X failed: %s",
-                            attempt + 1,
-                            self.cid,
-                            exc,
-                        )
-            # Last resort (or coexist default): write the restore without a reply.
+            for attempt in range(RESTORE_ATTEMPTS):
+                try:
+                    self.transport.call(
+                        self.reprog_index,
+                        REPROG_FN_SET_CID_REPORTING,
+                        *params,
+                        long=True,
+                    )
+                    logger.info("restored CID 0x%04X to non-diverted", self.cid)
+                    return
+                except (HidppError, HidppTimeout, OSError) as exc:
+                    logger.debug(
+                        "restore attempt %d for CID 0x%04X failed: %s",
+                        attempt + 1,
+                        self.cid,
+                        exc,
+                    )
+            # Last resort: write the restore without waiting for a reply.
             try:
                 self.transport.write_raw(self._divert_packet(params))
                 logger.info(
@@ -389,7 +354,7 @@ class TriggerWatcher:
 
         HID++ 1.0 device-connection notification (sub id ``0x41``), e.g.
         ``10 01 41 10 00 ..``: byte 4 bit 6 set means the link went down.
-        Runs on the reader thread, so the confirmed re-divert (which waits for
+        Runs on the reader thread, so the re-divert (which waits for
         a reply from that same thread) is done on a short-lived worker thread.
         """
         if len(report) < 5 or report[0] != 0x10:

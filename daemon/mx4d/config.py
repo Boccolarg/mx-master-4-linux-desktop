@@ -28,10 +28,10 @@ CONFIG_DIR = os.path.join(
 )
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.ini")
 
-# [trigger] divert_panel is a TRI-STATE. "auto" (the default) defers the Actions
-# Ring trigger to a running Solaar and only captures it ourselves when Solaar is
-# absent; "true"/"false" force the standalone-capture / never-capture behaviour
-# exactly as the legacy bool did (full back-compat).
+# [trigger] divert_panel: "auto" (the default) and "true" capture the Actions
+# Ring panel; "false" never captures it (the daemon only listens, for a panel
+# another tool diverts). "auto" used to mean "defer to a running Solaar"; that
+# mode is gone, so existing configs keep working and now simply capture.
 DIVERT_AUTO = "auto"
 DIVERT_TRUE = "true"
 DIVERT_FALSE = "false"
@@ -115,8 +115,7 @@ class Mx4Config:
     # per-source
     sources: dict[str, SourceConfig]
     # [trigger]
-    # Tri-state: "auto" (defer to Solaar if running, else capture) / "true"
-    # (always capture, standalone) / "false" (never capture, Solaar handles it).
+    # "auto" / "true" (capture the panel) or "false" (never capture it).
     divert_panel: str
     trigger_waveform: str
     # Press-and-hold threshold (s) splitting a panel tap from a hold.
@@ -125,9 +124,8 @@ class Mx4Config:
     # (radial_default_menu). The overlay resolves a menu id to its [radial:<id>]
     # section, falling back to [radial] / the built-in ring.
     trigger_tap_menu: str
-    trigger_hold_menu: str
-    # Thumb-slide (flick) gesture. Enabled only matters when raw-XY reporting is
-    # on (Solaar "Mouse Gestures" mode); inert otherwise. ``trigger_flick`` gates
+    # Thumb-slide (flick) gesture. Uses the raw-XY reporting the daemon enables
+    # when it captures the panel; inert otherwise. ``trigger_flick`` gates
     # the whole slide-driven behaviour (ring flick-to-pick + media seek-scrub);
     # ``trigger_flick_start`` is the raw-sensor displacement magnitude a press
     # must accumulate before it is treated as a flick rather than a tap/hold.
@@ -168,7 +166,6 @@ class Mx4Config:
         _set(p, "trigger", "waveform", self.trigger_waveform)
         _set(p, "trigger", "hold_threshold", str(self.trigger_hold_threshold))
         _set(p, "trigger", "tap_menu", self.trigger_tap_menu)
-        _set(p, "trigger", "hold_menu", self.trigger_hold_menu)
         _set(p, "trigger", "flick", _b(self.trigger_flick))
         _set(p, "trigger", "flick_start", str(self.trigger_flick_start))
         # Use the SAME key the C++ overlay reads (QSettings "center/command")
@@ -243,9 +240,7 @@ def _default_parser() -> configparser.ConfigParser:
         "intensity": "50",
     }
     p["trigger"] = {
-        # Tri-state: "auto" (defer to a running Solaar, else capture ourselves) /
-        # "true" (always capture, standalone) / "false" (never capture, Solaar
-        # owns the trigger). Legacy "true"/"false" configs keep their old meaning.
+        # "auto" / "true" capture the panel; "false" never captures it.
         "divert_panel": DIVERT_DEFAULT,
         # COMPLETED (0x07) is NOT supported by the observed MX4 firmware
         # (capability mask 0x0001003C). HAPPY_ALERT is, and reads as a clear
@@ -256,12 +251,11 @@ def _default_parser() -> configparser.ConfigParser:
         # Which menu a tap vs. a hold opens. Empty -> the default menu. They are
         # separate so a tap and a hold can summon different rings if desired.
         "tap_menu": "",
-        "hold_menu": "",
         # Thumb-slide gesture: while pressed, a slide opens the ring and the
         # highlighted segment follows the slide direction (release activates);
         # while the media panel is up, a horizontal slide scrubs the seek bar.
-        # Requires raw-XY reporting (Solaar "Mouse Gestures" mode); harmless when
-        # off. flick_start is the raw displacement that distinguishes a slide
+        # Uses the raw-XY reporting enabled together with the capture; harmless
+        # when off. flick_start is the raw displacement that distinguishes a slide
         # from an incidental wobble during a tap/hold (bigger = harder to trigger).
         "flick": "true",
         "flick_start": "260",
@@ -345,7 +339,6 @@ def _build(parser: configparser.ConfigParser) -> Mx4Config:
         trigger_waveform=get("trigger", "waveform"),
         trigger_hold_threshold=getfloat("trigger", "hold_threshold"),
         trigger_tap_menu=get("trigger", "tap_menu", fallback="").strip(),
-        trigger_hold_menu=get("trigger", "hold_menu", fallback="").strip(),
         trigger_flick=getbool("trigger", "flick"),
         trigger_flick_start=getint("trigger", "flick_start"),
         radial_center_action=center,

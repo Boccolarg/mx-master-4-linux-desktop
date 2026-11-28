@@ -49,7 +49,7 @@ The installer auto-detects the package manager. To manage deps yourself, add `--
 | **Arch / Manjaro** | `sudo pacman -S --needed python python-dbus python-gobject python-xlib cmake ninja extra-cmake-modules gcc qt6-base qt6-declarative layer-shell-qt` |
 | **Debian / Ubuntu** | `sudo apt install python3 python3-dbus python3-gi python3-xlib cmake ninja-build g++ pkg-config qt6-base-dev qt6-declarative-dev` |
 | **Fedora** | `sudo dnf install python3 python3-dbus python3-gobject python3-xlib cmake ninja-build gcc-c++ extra-cmake-modules qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt-devel` |
-| **Gentoo** | use the ebuild in `packaging/gentoo/` (or `./install.sh --no-deps` with the deps installed) |
+| **Others** | install the equivalent packages, then `./install.sh --no-deps` |
 
 Then build + install:
 
@@ -85,10 +85,9 @@ mx4d --verbose  # run the daemon in the foreground
 
 ### Enable flick / seek-scrub
 
-The slide gestures need the mouse's raw-XY reporting. When the daemon captures the panel
-itself (Solaar not running) it turns raw-XY on for you. When Solaar owns the panel, put it
-in **Mouse Gestures** mode there instead: **Solaar** → this device → *Key/Button
-Diversion* → set **Haptic** to **Mouse Gestures**. Tap/hold and haptics work without it.
+The slide gestures need the mouse's raw-XY reporting. The daemon turns it on together with
+capturing the panel, so they work out of the box. Run only one HID++ manager at a time:
+quit Solaar or Logi Options+, which would otherwise fight over the receiver.
 
 ## Configuration
 

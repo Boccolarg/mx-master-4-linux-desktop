@@ -206,19 +206,15 @@ ApplicationWindow {
                     ComboBox {
                         id: divertCombo
                         Layout.fillWidth: true
-                        // Index -> tri-state value the daemon understands.
-                        readonly property var divertValues: ["auto", "true", "false"]
+                        // Index -> divert_panel value. "auto" and "true" both
+                        // capture; "auto" is written so older configs read the same.
+                        readonly property var divertValues: ["auto", "false"]
                         model: [
-                            qsTr("Auto (defer to Solaar if running)"),
-                            qsTr("Always capture (standalone)"),
-                            qsTr("Never capture (Solaar handles it)")
+                            qsTr("Capture the panel (opens the Actions Ring)"),
+                            qsTr("Leave the panel alone")
                         ]
                         Accessible.name: qsTr("Actions Ring trigger capture mode")
-                        // Map the stored tri-state back to an index (default Auto).
-                        currentIndex: {
-                            var i = divertValues.indexOf(Config.divertPanel)
-                            return i >= 0 ? i : 0
-                        }
+                        currentIndex: Config.divertPanel === "false" ? 1 : 0
                         onActivated: Config.divertPanel = divertValues[currentIndex]
                     }
                 }

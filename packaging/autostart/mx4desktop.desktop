@@ -3,16 +3,13 @@ Type=Application
 Name=MX Master 4 Linux Desktop
 GenericName=MX Master 4 haptics & Actions Ring daemon
 Comment=Native haptics + Actions Ring radial menu for the Logitech MX Master 4
-# Portable, init-agnostic autostart: this runs the mx4 daemon at login on ANY
-# desktop (Plasma, LXQt, ...) and ANY init (systemd, OpenRC, runit, s6, ...).
-# The daemon lazy-launches the radial overlay on demand, so ONLY the daemon
-# needs to autostart. On a per-user ~/.local install the binaries are on PATH at
-# ~/.local/bin; the package install puts them in /usr/bin.
-# Exec runs mx4d-supervise, which relaunches the daemon with backoff so a device
-# asleep at login (Bolt wake latency) or a mid-session mouse sleep no longer
-# leaves haptics dead. install.sh rewrites this to absolute paths; the bare
-# names here work when both binaries are on PATH.
-Exec=mx4d-supervise mx4d
+# The single login entry point, on any desktop and any init: mx4-session-start
+# starts the systemd user units when there is a user manager (a no-op if they
+# are already running, so there is never a second daemon), and otherwise runs
+# the daemon under mx4d-supervise. The daemon lazy-launches the overlay when
+# the units aren't used. install.sh rewrites Exec to an absolute path; the
+# package install puts mx4-session-start in /usr/bin.
+Exec=mx4-session-start
 Icon=input-mouse
 Terminal=false
 # KDE: start in phase 2 (after the panel/session services), harmless elsewhere.

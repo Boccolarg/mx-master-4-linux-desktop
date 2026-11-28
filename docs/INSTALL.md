@@ -11,21 +11,18 @@ Plasma 6 and LXQt; the core is DE-agnostic):
 | `mx4-config` | the settings GUI | a C++/Qt6 + QML binary (CMake) |
 | config | shared INI | `~/.config/mx4desktop/config.ini`, written with sane defaults on first run |
 | udev rule | grants the session r/w on the receiver's hidraw node | `70-mx-master-4.rules` (`uaccess`, Logitech VID `046d`) |
-| autostart | portable login autostart | XDG `mx4desktop.desktop` (`Exec=mx4d-supervise mx4d`) |
+| autostart | the single login entry point | XDG `mx4desktop.desktop` (`Exec=mx4-session-start`) |
 | KWin script | native-Wayland focus bridge | `mx4-focus-bridge` — **Plasma-Wayland-only, installed not enabled** |
 
-> **Only the daemon needs to autostart.** It lazy-launches the overlay on demand
-> (and on the Actions-Ring trigger), so you never autostart the overlay yourself.
-
-> **`mx4d-supervise`** relaunches the daemon with backoff so a device that is
-> still asleep at login (Bolt wake latency), or one that goes to sleep
-> mid-session, doesn't leave haptics dead until the next login — see the
-> comments in `packaging/autostart/mx4desktop.desktop`. `packaging/install.sh`
-> installs it to `~/.local/bin/mx4d-supervise` and rewrites `Exec=` to absolute
-> paths. **The Arch/Debian/Fedora/Gentoo packaging recipes currently ship the
-> autostart template as-is without installing `mx4d-supervise` to `/usr/bin`**,
-> so autostart from a distro package currently has no supervisor on `PATH` —
-> use `packaging/install.sh` if you hit this.
+> **One login entry point: `mx4-session-start`.** The XDG autostart entry runs it on
+> every desktop. With a systemd user manager it starts `mx4desktop.service` and
+> `mx4-overlay.service`; starting an already-running unit is a no-op, so autostart plus
+> `systemctl --user enable` never gives two daemons. This also covers desktops such as
+> Cinnamon, which never reach `graphical-session.target`, so enabled units would not
+> start by themselves there. Without systemd it runs the daemon under `mx4d-supervise`,
+> which relaunches it with backoff while the mouse is still asleep at login, and stops
+> once the daemon exits cleanly. The daemon itself refuses to run twice: it exits if
+> another `mx4d` already owns its D-Bus name.
 
 ## Dependencies
 
@@ -79,21 +76,29 @@ Useful flags: `--enable-autostart`, `--no-udev`, `--prefix DIR` (install under
 
 ### Starting / stopping
 
+**Every login, any desktop (recommended):**
+
+```bash
+packaging/install.sh --enable-autostart   # installs the XDG entry -> mx4-session-start
+```
+
 **systemd (user manager present):**
 
 ```bash
 systemctl --user start  mx4desktop.service mx4-overlay.service   # this session
-systemctl --user enable --now mx4desktop.service mx4-overlay.service   # every login
+systemctl --user enable --now mx4desktop.service mx4-overlay.service   # every login*
 systemctl --user stop   mx4-overlay.service mx4desktop.service   # graceful: restores the panel
 ```
+
+\* `enable` only takes effect on desktops that reach `graphical-session.target`
+(GNOME, Plasma); on Cinnamon use the autostart entry above. Using both is safe.
 
 **OpenRC / runit / s6 / no systemd user manager:**
 
 ```bash
 mx4d --verbose &                          # daemon; lazy-launches the overlay on demand
 pkill -TERM -f 'python.* -m mx4d'         # stop (graceful: restores the Actions Ring panel)
-# autostart at login (no systemd):
-packaging/install.sh --enable-autostart
+# autostart at login: packaging/install.sh --enable-autostart (as above)
 #   or: cp ~/.local/share/mx4desktop/autostart/mx4desktop.desktop ~/.config/autostart/
 ```
 
@@ -101,7 +106,8 @@ Either way: edit settings with `mx4-config` (or "MX Master 4 Settings" in the me
 and trigger the ring without a hardware tap with:
 
 ```bash
-dbus-send --session --dest=dev.usidiamond.mx4 /dev/usidiamond/mx4 \
+mx4-show            # or the raw call (--type=method_call is required):
+dbus-send --session --type=method_call --dest=dev.usidiamond.mx4 /dev/usidiamond/mx4 \
   dev.usidiamond.mx4.Daemon.ShowMenu string:default
 ```
 
@@ -134,109 +140,6 @@ KWin script. It never deletes an autostart entry that is not ours.
 
 ---
 
-## Gentoo
-
-Gentoo is the reference distro for the **OpenRC** path. The package defaults to
-**XDG autostart** (no systemd needed) and gates the systemd user units behind a
-`systemd` USE flag.
-
-### Option A — package install via a local overlay (recommended)
-
-Add the ebuild through a local overlay so Portage tracks the install. The ebuild
-lives in the companion packaging repo / `packaging/gentoo/` (category
-`x11-misc/mx-master-4-desktop`).
-
-1. **Create a local overlay** (once):
-
-   ```bash
-   sudo eselect repository create local           # creates /var/db/repos/local
-   # …or by hand:
-   sudo install -d /var/db/repos/local/{metadata,profiles}
-   echo 'masters = gentoo' | sudo tee /var/db/repos/local/metadata/layout.conf
-   echo 'local'            | sudo tee /var/db/repos/local/profiles/repo_name
-   # register it (if not using eselect repository):
-   sudo install -d /etc/portage/repos.conf
-   printf '[local]\nlocation = /var/db/repos/local\nmasters = gentoo\nauto-sync = no\n' \
-     | sudo tee /etc/portage/repos.conf/local.conf
-   ```
-
-2. **Drop the ebuild in and digest it:**
-
-   ```bash
-   sudo install -d /var/db/repos/local/x11-misc/mx-master-4-desktop
-   sudo cp packaging/gentoo/x11-misc/mx-master-4-desktop/mx-master-4-desktop-*.ebuild \
-           packaging/gentoo/x11-misc/mx-master-4-desktop/metadata.xml \
-           /var/db/repos/local/x11-misc/mx-master-4-desktop/
-   sudo ebuild /var/db/repos/local/x11-misc/mx-master-4-desktop/mx-master-4-desktop-*.ebuild manifest
-   ```
-
-3. **Set USE flags** (OpenRC default needs none; opt into systemd user units if
-   you run systemd):
-
-   ```bash
-   # /etc/portage/package.use/mx-master-4-desktop
-   x11-misc/mx-master-4-desktop -systemd        # OpenRC (default); use +systemd on systemd
-   ```
-
-4. **Emerge:**
-
-   ```bash
-   sudo emerge -av x11-misc/mx-master-4-desktop
-   ```
-
-   This pulls the runtime deps (`dev-python/dbus-python`, `dev-python/pygobject`,
-   `dev-python/python-xlib`, `dev-qt/qtbase[dbus]`, `dev-qt/qtdeclarative`,
-   `kde-plasma/layer-shell-qt`), installs `mx4d` / `mx4-radial` / `mx4-config`
-   into `/usr/bin`, the udev rule into `/usr/lib/udev/rules.d/`, the XDG
-   autostart entry into `/etc/xdg/autostart/` (or the per-user template), and —
-   only with `USE=systemd` — the user units into `/usr/lib/systemd/user/`.
-
-5. **Reload udev** and **autostart on OpenRC:**
-
-   ```bash
-   sudo udevadm control --reload
-   sudo udevadm trigger --subsystem-match=hidraw     # or re-plug the Bolt receiver
-   # OpenRC has no `systemctl --user`. Start it now:
-   mx4d --verbose &
-   # autostart at login is via XDG; the package ships /etc/xdg/autostart/mx4desktop.desktop
-   # (system-wide) — or copy the per-user template to ~/.config/autostart/.
-   ```
-
-> **`systemctl --user` does not exist on OpenRC.** Do not look for it. Autostart
-> is XDG; manual start is `mx4d &`; stop is `pkill -TERM -f 'python.* -m mx4d'`.
-
-### Option B — from source on Gentoo (no ebuild)
-
-Install the deps, then run the source installer (it auto-detects OpenRC and uses
-XDG autostart):
-
-```bash
-sudo emerge -av dev-python/dbus-python dev-python/pygobject dev-python/python-xlib \
-  dev-qt/qtbase dev-qt/qtdeclarative kde-plasma/layer-shell-qt \
-  dev-build/cmake dev-build/ninja kde-frameworks/extra-cmake-modules
-packaging/install.sh --enable-autostart
-```
-
-On LXQt the KWin script is skipped automatically; on Plasma it is installed
-(not enabled).
-
----
-
-## Arch / Manjaro
-
-```bash
-# deps
-sudo pacman -S --needed python python-dbus python-gobject python-xlib \
-  qt6-base qt6-declarative qt6-wayland layer-shell-qt cmake ninja extra-cmake-modules gcc
-# from source:
-packaging/install.sh --enable-autostart
-```
-
-Arch is systemd, so `install.sh` also installs the user units; enable with
-`systemctl --user enable --now mx4desktop.service mx4-overlay.service`.
-(A PKGBUILD installs into `/usr/bin`, `/usr/lib/udev/rules.d`,
-`/usr/lib/systemd/user`, and `/etc/xdg/autostart`.)
-
 ## Debian / Ubuntu
 
 ```bash
@@ -255,21 +158,6 @@ and `/etc/xdg/autostart` (LayerShellQt dev package name may be
 `liblayershellqtinterface-dev` or `qml6-module-org-kde-layershell` depending on
 release — verify on the target).
 
-## Fedora
-
-```bash
-sudo dnf install python3 python3-dbus python3-gobject python3-xlib \
-  qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt-devel \
-  cmake ninja-build extra-cmake-modules gcc-c++
-packaging/install.sh --enable-autostart
-```
-
-systemd: enable with `systemctl --user enable --now mx4desktop.service mx4-overlay.service`.
-An `.rpm` installs into `/usr/bin`, `/usr/lib/udev/rules.d`,
-`/usr/lib/systemd/user`, and `/etc/xdg/autostart`.
-
----
-
 ## Triggering the ring
 
 The menu opens when the daemon receives `ShowMenu` over D-Bus. Pick whichever way
@@ -285,19 +173,16 @@ fits how you want to use the mouse:
 2. **The haptic touch panel — this REPLACES what the panel does today.** Diverting the
    panel to open the ring *takes it over*, so it stops doing whatever it did before
    (e.g. a window/focus action). Enable only if you want the panel to *be* the ring:
-   - Standalone: `[trigger] divert_panel = true` (the daemon captures the panel itself).
-   - Solaar-first: `divert_panel = auto` (default — when Solaar is running the daemon
-     does **not** divert; divert the *Haptic* control in Solaar once and the daemon
-     listens for it, giving you tap **and** hold). No Solaar rule needed — see
-     `packaging/solaar/README.md`.
+   - `[trigger] divert_panel = auto` (the default; `true` is the same) — the daemon
+     captures the panel itself, giving you tap **and** hold. Don't run Solaar alongside
+     it: two HID++ managers fight over the receiver.
 
 3. **Directly, for testing:** `mx4-show` (or the raw `dbus-send … ShowMenu`).
 
 > **A mouse button stopped doing its old job?** That's the panel/control having been
-> *diverted* for the ring. Restore it: set `[trigger] divert_panel = false` (and, if you
-> used the Solaar path, set its diversion back to *Regular* in Solaar's UI), then trigger
-> the ring with `mx4-show` on a hotkey instead. `divert_panel = auto` only diverts the
-> panel when Solaar is **not** running; `false` guarantees the panel is never touched.
+> *diverted* for the ring. Restore it: set `[trigger] divert_panel = false`, then trigger
+> the ring with `mx4-show` on a hotkey instead. `false` guarantees the panel is never
+> touched (the daemon still listens, in case another tool diverts it).
 
 ---
 

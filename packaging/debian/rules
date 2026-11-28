@@ -61,12 +61,10 @@ override_dh_auto_install:
 	# --- udev rule (uaccess for Logitech VID 046d) ------------------------
 	install -Dm644 packaging/udev/70-mx-master-4.rules \
 	  $(DESTDIR)/lib/udev/rules.d/70-mx-master-4.rules
-	# --- portable XDG autostart (daemon only; shipped verbatim) ------------
-	# HONEST NOTE: the entry is Exec=mx4d-supervise mx4d (a backoff wrapper
-	# around the daemon), and this rules file does NOT install mx4d-supervise
-	# to /usr/bin — so autostart via the .deb currently has no supervisor on
-	# PATH until that's added here too. packaging/install.sh installs
-	# mx4d-supervise for the per-user (non-package) install.
+	# --- the single login entry point + its supervisor ---------------------
+	install -Dm755 packaging/bin/mx4-session-start $(DESTDIR)/usr/bin/mx4-session-start
+	install -Dm755 packaging/bin/mx4d-supervise $(DESTDIR)/usr/bin/mx4d-supervise
+	# --- portable XDG autostart (Exec=mx4-session-start) -------------------
 	install -Dm644 packaging/autostart/mx4desktop.desktop \
 	  $(DESTDIR)/etc/xdg/autostart/mx4desktop.desktop
 	# --- systemd user units (bonus; XDG autostart covers non-systemd) -----
@@ -83,12 +81,6 @@ override_dh_auto_install:
 	install -d $(DESTDIR)/usr/share/kwin/scripts/mx4-focus-bridge
 	cp -r packaging/kwin/metadata.json packaging/kwin/contents \
 	  $(DESTDIR)/usr/share/kwin/scripts/mx4-focus-bridge/
-	# --- Solaar helper files (opt-in data; user runs setup manually) ------
-	install -d $(DESTDIR)/usr/share/mx4desktop/solaar
-	cp packaging/solaar/setup-solaar.sh packaging/solaar/mx4-rules.yaml \
-	   packaging/solaar/README.md \
-	   $(DESTDIR)/usr/share/mx4desktop/solaar/
-	chmod 0755 $(DESTDIR)/usr/share/mx4desktop/solaar/setup-solaar.sh
 
 # Nothing to test at package-build time (Qt/HID need a session + hardware).
 override_dh_auto_test:

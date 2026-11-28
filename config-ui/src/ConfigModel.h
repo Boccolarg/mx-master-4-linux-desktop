@@ -68,8 +68,7 @@ class ConfigModel : public QObject
     Q_PROPERTY(int hapticLevel READ hapticLevel WRITE setHapticLevel NOTIFY changed)
 
     // [trigger]
-    // divertPanel is TRI-STATE: "auto" (defer to Solaar if running) / "true"
-    // (always capture, standalone) / "false" (never capture, Solaar handles it).
+    // divertPanel: "auto" / "true" (capture the panel) or "false" (leave it).
     // Kept as a string so the GUI reads AND writes "auto" without a bool toggle
     // silently coercing it to "false".
     Q_PROPERTY(QString divertPanel READ divertPanel WRITE setDivertPanel NOTIFY changed)

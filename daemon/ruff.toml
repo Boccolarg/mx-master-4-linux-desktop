@@ -25,6 +25,6 @@ ignore = [
     "S110",  # try/except/pass: deliberate best-effort teardown in stop()/shutdown paths
     "S603",  # subprocess: we ALWAYS pass an argv list (never shell=True) — the secure
              # pattern; S603 fires on every list-form call regardless of safety
-    "S607",  # partial executable path: intentional PATH lookup (solaar, dbus-monitor, pactl)
+    "S607",  # partial executable path: intentional PATH lookup (dbus-monitor, pactl)
     "N818",  # exception name: HidppTimeout is a clear domain name (no -Error suffix needed)
 ]
