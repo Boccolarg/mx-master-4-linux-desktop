@@ -16,7 +16,7 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc="Native haptics + Actions Ring radial menu for the Logitech MX Master 4 (Plasma 6 & LXQt)"
 arch=('x86_64')
-url="https://github.com/UsiDiamond/mx-master-4-linux-desktop"
+url="https://github.com/Boccolarg/mx-master-4-linux-desktop"
 license=('MIT')
 
 # Runtime:
@@ -79,7 +79,7 @@ install="${pkgname}.install"
 # mx-master-4-desktop-git package, rename pkgname to mx-master-4-desktop-git,
 # add a pkgver() (see below) and swap the source/sha256sums for:
 #
-#     source=("${pkgname}::git+https://github.com/UsiDiamond/mx-master-4-linux-desktop.git")
+#     source=("${pkgname}::git+https://github.com/Boccolarg/mx-master-4-linux-desktop.git")
 #     sha256sums=('SKIP')
 #     pkgver() {
 #         cd "${srcdir}/${pkgname}"

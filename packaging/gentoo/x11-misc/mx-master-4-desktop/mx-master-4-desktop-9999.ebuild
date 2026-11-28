@@ -16,10 +16,10 @@ PYTHON_COMPAT=( python3_{11..14} )
 inherit cmake python-single-r1 systemd udev xdg git-r3
 
 DESCRIPTION="Actions Ring radial overlay + native haptics daemon for the Logitech MX Master 4"
-HOMEPAGE="https://github.com/UsiDiamond/mx-master-4-linux-desktop"
+HOMEPAGE="https://github.com/Boccolarg/mx-master-4-linux-desktop"
 # Live source: HEAD of the upstream default branch. git-r3 leaves SRC_URI unset
 # and EGIT_* drive the checkout; no Manifest DIST entry, no release tag needed.
-EGIT_REPO_URI="https://github.com/UsiDiamond/mx-master-4-linux-desktop.git"
+EGIT_REPO_URI="https://github.com/Boccolarg/mx-master-4-linux-desktop.git"
 
 LICENSE="MIT"
 SLOT="0"

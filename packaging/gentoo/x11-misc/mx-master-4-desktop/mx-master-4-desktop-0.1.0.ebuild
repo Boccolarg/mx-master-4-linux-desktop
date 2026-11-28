@@ -12,7 +12,7 @@ PYTHON_COMPAT=( python3_{11..14} )
 inherit cmake python-single-r1 systemd udev xdg
 
 DESCRIPTION="Actions Ring radial overlay + native haptics daemon for the Logitech MX Master 4"
-HOMEPAGE="https://github.com/UsiDiamond/mx-master-4-linux-desktop"
+HOMEPAGE="https://github.com/Boccolarg/mx-master-4-linux-desktop"
 # NOTE: there is no v0.1.0 git tag upstream yet, so this SRC_URI 404s until a
 # tag is cut. Build TODAY with the live ebuild (mx-master-4-desktop-9999.ebuild,
 # git-r3). Once upstream tags v0.1.0, this versioned ebuild fetches the release

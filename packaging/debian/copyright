@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: mx-master-4-desktop
 Upstream-Contact: UsiDiamond <noreply@usidiamond.dev>
-Source: https://github.com/UsiDiamond/mx-master-4-linux-desktop
+Source: https://github.com/Boccolarg/mx-master-4-linux-desktop
 
 Files: *
 Copyright: 2026 UsiDiamond

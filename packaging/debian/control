@@ -12,7 +12,7 @@ Build-Depends: debhelper-compat (= 13),
                liblayershellqtinterface-dev,
                python3 (>= 3.11)
 Standards-Version: 4.6.2
-Homepage: https://github.com/UsiDiamond/mx-master-4-linux-desktop
+Homepage: https://github.com/Boccolarg/mx-master-4-linux-desktop
 Rules-Requires-Root: no
 
 Package: mx-master-4-desktop

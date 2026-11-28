@@ -28,7 +28,7 @@ pointing at this checkout:
 
 ```sh
 # clone the repo, then register packaging/gentoo as the "mx4" overlay:
-eselect repository add mx4 git https://github.com/UsiDiamond/mx-master-4-linux-desktop.git
+eselect repository add mx4 git https://github.com/Boccolarg/mx-master-4-linux-desktop.git
 # (the overlay lives in the packaging/gentoo subdir; see the manual repos.conf
 #  form below if you want to point straight at a local checkout subdir)
 ```
@@ -40,7 +40,7 @@ point `location` at the `packaging/gentoo` subdirectory):
 [mx4]
 location = /path/to/mx-master-4-desktop/packaging/gentoo
 sync-type = git
-sync-uri = https://github.com/UsiDiamond/mx-master-4-linux-desktop.git
+sync-uri = https://github.com/Boccolarg/mx-master-4-linux-desktop.git
 auto-sync = no
 masters = gentoo
 ```

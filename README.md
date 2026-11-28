@@ -7,10 +7,17 @@
 Native **haptics** and the **Actions Ring** radial menu for the Logitech **MX Master 4**
 on Linux — features Logitech ships only on Windows. Tap the thumb panel for a radial
 menu, hold for media controls, slide to flick-pick, and feel the motor on
-notifications and window focus. Works on **KDE Plasma 6** and **LXQt**.
+notifications and window focus. Works on **Cinnamon** (X11), **KDE Plasma 6** and **LXQt**.
 
-> **Tested on** KDE Plasma 6 (Wayland) with an MX Master 4 on a Logitech Bolt receiver.
-> The other distributions are packaged but not yet CI-verified — feedback welcome.
+> **Maintained fork.** The original
+> [UsiDiamond/mx-master-4-linux-desktop](https://github.com/UsiDiamond/mx-master-4-linux-desktop)
+> has not been updated since August 2026. This fork carries the fixes offered upstream in
+> [PR #5](https://github.com/UsiDiamond/mx-master-4-linux-desktop/pull/5) and focuses on
+> **Cinnamon**, while keeping KDE Plasma working. Thanks to UsiDiamond for the original work.
+
+> **Tested on** Linux Mint 22.3 Cinnamon (X11) and, upstream, KDE Plasma 6 (Wayland), with an
+> MX Master 4 on a Logitech Bolt receiver. Other distributions are packaged but not yet
+> verified — feedback welcome.
 
 ## Features
 
@@ -29,7 +36,7 @@ notifications and window focus. Works on **KDE Plasma 6** and **LXQt**.
 A one-time udev rule needs `sudo`; everything else installs under `~/.local`.
 
 ```bash
-git clone https://github.com/UsiDiamond/mx-master-4-linux-desktop
+git clone https://github.com/Boccolarg/mx-master-4-linux-desktop
 cd mx-master-4-linux-desktop
 ./install.sh                      # detects your distro, installs deps, builds, installs
 ./install.sh --enable-autostart   # …and start at every login (recommended)

@@ -1,6 +1,6 @@
 [Unit]
 Description=MX Master 4 radial menu overlay (resident, shown on demand by mx4desktop)
-Documentation=https://github.com/UsiDiamond/mx-master-4-linux-desktop
+Documentation=https://github.com/Boccolarg/mx-master-4-linux-desktop
 # Start once a graphical session is up: the overlay needs the Wayland/X11
 # display and the session D-Bus bus to register dev.usidiamond.mx4.Overlay.
 After=graphical-session.target

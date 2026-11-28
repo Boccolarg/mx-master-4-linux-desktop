@@ -9,7 +9,7 @@ Release:        1%{?dist}
 Summary:        Native haptics and Actions Ring radial menu for the Logitech MX Master 4
 
 License:        MIT
-URL:            https://github.com/UsiDiamond/mx-master-4-linux-desktop
+URL:            https://github.com/Boccolarg/mx-master-4-linux-desktop
 Source0:        %{name}-%{version}.tar.gz
 
 BuildRequires:  cmake

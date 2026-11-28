@@ -50,7 +50,7 @@ Plasma 6 and LXQt; the core is DE-agnostic):
 ## Quick start (from source, any distro)
 
 ```bash
-git clone https://github.com/UsiDiamond/mx-master-4-linux-desktop
+git clone https://github.com/Boccolarg/mx-master-4-linux-desktop
 cd mx-master-4-linux-desktop
 packaging/install.sh                 # builds + installs under ~/.local (one sudo step for udev)
 packaging/install.sh --enable-autostart   # …and start mx4d at every login

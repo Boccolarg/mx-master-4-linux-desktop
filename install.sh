@@ -6,7 +6,7 @@
 # manager, installs the build + runtime dependencies, then builds and installs
 # everything under ~/.local (with one sudo step for the udev rule).
 #
-#   git clone https://github.com/UsiDiamond/mx-master-4-linux-desktop
+#   git clone https://github.com/Boccolarg/mx-master-4-linux-desktop
 #   cd mx-master-4-linux-desktop
 #   ./install.sh
 #

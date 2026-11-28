@@ -1,6 +1,6 @@
 [Unit]
 Description=MX Master 4 Linux Desktop daemon (native haptics + Actions Ring trigger)
-Documentation=https://github.com/UsiDiamond/mx-master-4-linux-desktop
+Documentation=https://github.com/Boccolarg/mx-master-4-linux-desktop
 # Start once a graphical session is up so the D-Bus session bus, X/Wayland
 # display and the notification daemon are available.
 After=graphical-session.target

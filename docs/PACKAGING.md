@@ -49,7 +49,7 @@ The packaging under `packaging/gentoo/` is now a **standalone overlay** (repo na
 
 ```sh
 # 1. Register the standalone overlay (repo name 'mx4'):
-sudo eselect repository add mx4 git https://github.com/UsiDiamond/mx-master-4-linux-desktop.git
+sudo eselect repository add mx4 git https://github.com/Boccolarg/mx-master-4-linux-desktop.git
 #    (or a manual /etc/portage/repos.conf/mx4.conf with location=<checkout>/packaging/gentoo, masters=gentoo)
 sudo emaint sync -r mx4
 # 2. Allow the live (9999) ebuild — there is no v0.1.0 tag yet, so 9999 is the build-today path:
@@ -201,7 +201,7 @@ makepkg -fi
 
 # Alternative — AUR -git package (builds straight from upstream, no tag needed):
 # edit PKGBUILD per the documented -git block (rename pkgname to mx-master-4-desktop-git,
-#   set source=("$pkgname::git+https://github.com/UsiDiamond/mx-master-4-linux-desktop.git"), add pkgver()), then:
+#   set source=("$pkgname::git+https://github.com/Boccolarg/mx-master-4-linux-desktop.git"), add pkgver()), then:
 makepkg -fi
 ```
 

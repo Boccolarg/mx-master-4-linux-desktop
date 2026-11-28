@@ -27,7 +27,7 @@
 		</flag>
 	</use>
 	<upstream>
-		<remote-id type="github">UsiDiamond/mx-master-4-linux-desktop</remote-id>
-		<bugs-to>https://github.com/UsiDiamond/mx-master-4-linux-desktop/issues</bugs-to>
+		<remote-id type="github">Boccolarg/mx-master-4-linux-desktop</remote-id>
+		<bugs-to>https://github.com/Boccolarg/mx-master-4-linux-desktop/issues</bugs-to>
 	</upstream>
 </pkgmetadata>
