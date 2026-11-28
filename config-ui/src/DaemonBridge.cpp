@@ -8,7 +8,7 @@
 #include <QHash>
 #include <QLoggingCategory>
 
-Q_LOGGING_CATEGORY(lcBridge, "mx4.bridge")
+Q_LOGGING_CATEGORY(lcBridge, "mx4.bridge", QtInfoMsg)
 
 namespace mx4 {
 

@@ -7,7 +7,7 @@
 #include <QDBusServiceWatcher>
 #include <QLoggingCategory>
 
-Q_LOGGING_CATEGORY(lcHaptics, "mx4.haptics")
+Q_LOGGING_CATEGORY(lcHaptics, "mx4.haptics", QtInfoMsg)
 
 namespace mx4 {
 

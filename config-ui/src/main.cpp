@@ -8,7 +8,7 @@
 #include "ConfigModel.h"
 #include "DaemonBridge.h"
 
-Q_LOGGING_CATEGORY(lcMain, "mx4.config.main")
+Q_LOGGING_CATEGORY(lcMain, "mx4.config.main", QtInfoMsg)
 
 int main(int argc, char *argv[])
 {
