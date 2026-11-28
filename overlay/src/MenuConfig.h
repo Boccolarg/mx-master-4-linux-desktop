@@ -6,9 +6,9 @@
 #include <QStringList>
 #include <QVector>
 
-class QSettings;
-
 namespace mx4 {
+
+class RawIni;
 
 /**
  * One radial slot (or the center hub). actionType selects how the item acts:
@@ -77,7 +77,7 @@ public:
 
 private:
     // Returns true if a non-empty [groupName] section was loaded from ini.
-    bool loadFromGroup(QSettings &ini, const QString &groupName);
+    bool loadFromGroup(const RawIni &ini, const QString &groupName);
     void loadFromIniOrDefault();
     void loadBuiltinDefault();
 

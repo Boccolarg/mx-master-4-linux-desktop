@@ -61,3 +61,8 @@ jobs:
           cmake --build build/config-ui
       - name: QML loads on this Qt
         run: tools/qml-lint.sh
+      - name: RawIni matches configparser
+        run: |
+          g++ -std=c++17 -fPIC -Wall -Wextra common/tests/test_rawini.cpp -I common \
+            $(pkg-config --cflags --libs Qt6Core) -o build/test_rawini
+          build/test_rawini

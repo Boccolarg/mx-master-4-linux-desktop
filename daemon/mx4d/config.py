@@ -196,10 +196,21 @@ def _set(parser: configparser.ConfigParser, section: str, key: str, value: str) 
 
 def _default_parser() -> configparser.ConfigParser:
     """Build a parser pre-populated with all default values."""
-    p = configparser.ConfigParser()
+    p = _new_parser()
     p["ambient"] = {
         "enabled": "true",
         "quiet_hours": "false",
+def _new_parser() -> configparser.ConfigParser:
+    """A parser that keeps values verbatim (no ``%`` interpolation).
+
+    Commands and URLs legitimately contain ``%`` (``date +%H:%M``, ``%20``);
+    configparser's default interpolation raises on those and the daemon
+    would fail to start. The overlay and settings window read values
+    verbatim too (common/RawIni.h).
+    """
+    return configparser.ConfigParser(interpolation=None)
+
+
         "debounce_interval": "0.12",
     }
     # Per-source defaults: notification (alert), focus (subtle), sound (knock).
@@ -347,13 +358,13 @@ def load_config(path: str = CONFIG_PATH, *, write_defaults: bool = True) -> Mx4C
     :param write_defaults: write a fully-populated default file on first run so
         users have something to edit.
     """
-    parser = configparser.ConfigParser()
+    parser = _new_parser()
     if os.path.exists(path):
         try:
             parser.read(path, encoding="utf-8")
         except (OSError, configparser.Error) as exc:
             logger.warning("could not read %s (%s); using defaults", path, exc)
-            parser = configparser.ConfigParser()
+            parser = _new_parser()
     config = _build(parser)
     if write_defaults and not os.path.exists(path):
         try:
