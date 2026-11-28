@@ -682,7 +682,16 @@ class Mx4Daemon:
             self._mainloop.run()
         finally:
             self.shutdown()
-        return 0
+        return self.exit_code()
+
+    def exit_code(self) -> int:
+        """Process exit status: non-zero when we stopped because the device left.
+
+        A lost device (receiver unplugged, re-enumerated after suspend) is a
+        failure, so ``Restart=on-failure`` units bring the daemon back; a clean
+        stop (SIGTERM / SIGINT) exits 0.
+        """
+        return 1 if self._device_lost.is_set() else 0
 
     def _start_dbus(self) -> None:
         """Claim the session bus name and publish the daemon object."""
