@@ -324,27 +324,33 @@ class Mx4Daemon:
             item = self._io_queue.get()
             if item is _STOP:
                 return
-            if self.haptics is None:
-                continue
-            try:
-                kind = item[0]
-                if kind == "play":
-                    _, waveform, intensity = item
-                    if intensity is not None:
-                        self._apply_level(intensity)
-                    self.haptics.play(waveform, force=True)
-                elif kind == "force_play":
-                    _, waveform = item
-                    self.haptics.play(waveform, force=True)
-                elif kind == "set_level":
-                    _, level = item
-                    self._apply_level(level, force=True)
-            except OSError as exc:
-                # A write/read failure here usually means the device went away.
-                logger.error("device I/O failed: %s", exc)
-                self._note_device_lost()
-            except Exception:  # noqa: BLE001 - worker must never die on one event
-                logger.debug("haptic I/O error", exc_info=True)
+            self._handle_io_item(item)
+
+    def _handle_io_item(self, item: tuple) -> None:
+        """Perform one queued device write (runs on the device-I/O worker)."""
+        if self.haptics is None:
+            return
+        try:
+            kind = item[0]
+            if kind == "play":
+                _, waveform, intensity = item
+                if intensity is not None:
+                    self._apply_level(intensity)
+                self.haptics.play(waveform, force=True)
+            elif kind == "force_play":
+                _, waveform = item
+                self.haptics.play(waveform, force=True)
+            elif kind == "set_level":
+                _, level = item
+                self._apply_level(level, force=True)
+        except OSError as exc:
+            # One failed write is not proof the device is gone: a sibling
+            # interface's EPIPE stall or a busy receiver can fail a single
+            # write. A device that really left kills the HID reader thread,
+            # and the mainloop watchdog shuts us down within ~2 s.
+            logger.warning("device write failed (%s); continuing", exc)
+        except Exception:  # noqa: BLE001 - worker must never die on one event
+            logger.debug("haptic I/O error", exc_info=True)
 
     def _apply_level(self, level: int, *, force: bool = False) -> None:
         """Set the device level only when it actually changes (cached).
@@ -367,17 +373,28 @@ class Mx4Daemon:
             self.haptics.set_level(level)
             self._last_level = level
         except OSError:
-            raise  # surfaced as device-lost by the caller
+            raise  # logged by the worker (_handle_io_item)
         except Exception as exc:  # noqa: BLE001
             logger.debug("could not set haptic level to %d: %s", level, exc)
 
     def _note_device_lost(self) -> None:
-        """Flag the device as gone and ask the mainloop to shut down cleanly."""
+        """Flag the device as gone and ask the mainloop to shut down cleanly.
+
+        Safe from any thread: the flag is a threading.Event, and the D-Bus
+        signal + mainloop exit are marshalled onto the mainloop (dbus-python
+        must only be touched there).
+        """
         if self._device_lost.is_set():
             return
         self._device_lost.set()
         logger.error("MX Master 4 appears to be gone; shutting down")
         if self._dbus_service is not None:
+        from gi.repository import GLib
+
+        GLib.idle_add(self._finish_device_lost)
+
+    def _finish_device_lost(self) -> bool:
+        """Mainloop side of :meth:`_note_device_lost`: emit DeviceLost, quit."""
             try:
                 self._dbus_service.DeviceLost()
             except Exception:  # noqa: BLE001
@@ -385,6 +402,7 @@ class Mx4Daemon:
         if self._mainloop is not None:
             self._mainloop.quit()
 
+        return False
     # -- trigger ---------------------------------------------------------
     # The panel callbacks run on the HID *reader* thread (or, for the hold timer,
     # a Timer thread), NOT the GLib/dbus mainloop. dbus-python and the
