@@ -1,6 +1,6 @@
 """Desktop-notification source (``org.freedesktop.Notifications`` ``Notify``).
 
-Works on both KDE Plasma and LXQt because both route desktop notifications
+Works on Cinnamon, KDE Plasma and LXQt because all route desktop notifications
 through the freedesktop session-bus service. We do **not** own the
 ``Notifications`` name (that would steal notifications from the real daemon);
 instead we *monitor* the bus like ``dbus-monitor`` via

@@ -21,7 +21,8 @@ int main(int argc, char *argv[])
     app.setWindowIcon(QIcon::fromTheme(QStringLiteral("input-mouse")));
 
     // QtQuick Controls 2 style. Prefer the system style on Plasma; fall back to
-    // the always-present Fusion style on LXQt / minimal setups (NO KF6 needed).
+    // the always-present Fusion style on Cinnamon, LXQt and minimal setups (NO
+    // KF6 needed).
     if (QQuickStyle::name().isEmpty()) {
         if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
             // org.kde.desktop blends into Plasma; if its plugin is absent Qt

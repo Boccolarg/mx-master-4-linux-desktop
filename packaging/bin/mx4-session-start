@@ -7,6 +7,7 @@
 #   graphical-session.target), so autostart + enabled units never give two
 #   daemons. It also covers desktops such as Cinnamon that never reach
 #   graphical-session.target, where enabled units would not start by themselves.
+#   An enabled Familiar (familiard.service) is started the same way.
 # * Otherwise (OpenRC, runit, s6, no units installed): run the daemon under
 #   mx4d-supervise, which restarts it while the mouse is asleep at login.
 #
@@ -26,7 +27,14 @@ if command -v systemctl >/dev/null 2>&1 \
    && systemctl --user cat mx4desktop.service >/dev/null 2>&1; then
     # The units need the graphical session's environment (X11/Wayland display).
     systemctl --user import-environment DISPLAY XAUTHORITY WAYLAND_DISPLAY \
-        XDG_CURRENT_DESKTOP 2>/dev/null
+        XDG_CURRENT_DESKTOP DESKTOP_SESSION 2>/dev/null
+    # Familiar's unit is also enabled for graphical-session.target, so on
+    # Cinnamon it would never start either. Start it too when the user enabled
+    # it; our daemon is ordered after it.
+    if systemctl --user is-enabled --quiet familiard.service 2>/dev/null; then
+        exec systemctl --user start familiard.service mx4desktop.service \
+            mx4-overlay.service
+    fi
     exec systemctl --user start mx4desktop.service mx4-overlay.service
 fi
 

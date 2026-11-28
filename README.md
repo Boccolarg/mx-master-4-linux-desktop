@@ -86,8 +86,17 @@ mx4d --verbose  # run the daemon in the foreground
 ### Enable flick / seek-scrub
 
 The slide gestures need the mouse's raw-XY reporting. The daemon turns it on together with
-capturing the panel, so they work out of the box. Run only one HID++ manager at a time:
-quit Solaar or Logi Options+, which would otherwise fight over the receiver.
+capturing the panel, so they work out of the box. Quit Solaar or Logi Options+, which
+would otherwise fight over the receiver.
+
+### With Familiar
+
+[Familiar](https://github.com/Gingerbreadfork/familiar) can handle the buttons, gestures and
+scrolling while this project handles the thumb panel and the haptics; that is the setup
+this fork is tested with. Leave Familiar's `haptic` button unbound. Familiar resets every
+button capture when it starts, so the daemon starts after it and takes the panel back if
+Familiar restarts later. On Cinnamon, `mx4-session-start` also starts an enabled
+`familiard.service` at login, since Cinnamon never starts it by itself.
 
 ## Configuration
 
@@ -101,7 +110,7 @@ flick = true             ; slide-to-pick + seek-scrub
 flick_start = 260        ; slide distance that distinguishes a flick from a tap
 
 [radial]
-center/command = plasma-systemmonitor   ; auto-detected Task Manager
+center/command = gnome-system-monitor   ; auto-detected: your desktop's own monitor
 default_menu = default
 opacity = 82                 ; ring fill opacity, 20-100 (100 = solid)
 icons_follow_opacity = true  ; false keeps icons/labels fully opaque
@@ -115,6 +124,10 @@ intensity = 40
 
 A radial slot — or the center — can open another ring via a `submenu` key pointing at a
 `[radial:<id>]` section; sub-rings get a **Back** hub automatically.
+
+Until you set up your own ring, the built-in one offers Applications, Next Workspace,
+Play/Pause, Lock Screen, Terminal and a free slot, using your desktop's own tools: on
+Cinnamon its menu, workspace switch and screensaver; on Plasma KRunner and KWin.
 
 ## Notes
 

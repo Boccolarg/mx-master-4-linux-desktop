@@ -5,8 +5,9 @@ It is the GUI half of the project (the haptic daemon lives in `../daemon/`); the
 two talk over D-Bus, but the overlay also runs **fully standalone** in demo mode
 with no daemon present.
 
-Targets **KDE Plasma 6** (Wayland + X11) and **LXQt** (X11). Only depends on
-**Qt6** and **LayerShellQt** — no KF6 — to keep the build small and green.
+Targets **Cinnamon** (X11), **KDE Plasma 6** (Wayland + X11) and **LXQt** (X11).
+Only depends on **Qt6** (and, on Wayland, **LayerShellQt**) — no KF6 — to keep the
+build small and green.
 
 ## Build
 
@@ -102,7 +103,7 @@ auto-detected Task Manager**.
 [radial]
 center/label=Task Manager
 center/icon=utilities-system-monitor
-center/command=plasma-systemmonitor      ; quote-aware split, NO shell
+center/command=gnome-system-monitor      ; quote-aware split, NO shell
 count=6
 1/id=launcher
 1/label=Launcher
@@ -115,9 +116,25 @@ count=6
 ; ... up to <count>
 ```
 
-Task-manager auto-detection order: `plasma-systemmonitor` → `qps` → `lxtask` →
+Task-manager auto-detection: the running desktop's own monitor first
+(`gnome-system-monitor` on Cinnamon, `plasma-systemmonitor` on KDE, `qps` /
+`lxtask` on LXQt), then `plasma-systemmonitor` → `qps` → `lxtask` →
 `gnome-system-monitor` → `ksysguard` → `xterm -e htop` (first on `PATH`). The
-daemon and config GUI use the same ordered list, so all three agree.
+daemon and config GUI use the same order, so all three agree.
+
+The built-in ring (shown until you configure one) is desktop-aware too, from
+`common/DesktopDefaults.h`, shared with the settings window:
+
+| Slot | Cinnamon | Plasma | Elsewhere |
+|---|---|---|---|
+| Applications | menu (Super, via `xdotool`) | `krunner` | `rofi`, `ulauncher`, … |
+| Next desktop | `org.Cinnamon.switchWorkspaceRight` | KWin `nextDesktop` | `xdotool set_desktop --relative 1` |
+| Play / Pause | `mx4-playpause` | `mx4-playpause` | `mx4-playpause` |
+| Lock Screen | `cinnamon-screensaver-command --lock` | `loginctl lock-session` | `loginctl lock-session` |
+| Terminal | `x-terminal-emulator` | `x-terminal-emulator`, `konsole` | `x-terminal-emulator`, … |
+
+Each is the first one installed, falling back down the list (`playerctl
+play-pause` when `mx4-playpause` is missing, `xterm` as the last terminal).
 
 Action launching uses `QProcess` with an **argv list** (quote-aware split) —
 there is **no shell**, so menu labels/commands cannot inject.
@@ -132,7 +149,7 @@ anchors. So:
   (layer `Overlay`, no anchors, exclusive-zone 0, keyboard `OnDemand` so Escape
   and arrow keys work — layer surfaces get no keyboard by default). This is
   expected and correct, not a bug.
-- **X11 / LXQt (and Plasma-X11):** the overlay is a frameless `Qt::Tool` window
+- **X11 (Cinnamon, LXQt, Plasma-X11):** the overlay is a frameless `Qt::Tool` window
   placed **at the cursor** (X11 can query the pointer). Nicer UX, for free.
 
 Cursor-anchoring on Wayland would require shipping a small C++ KWin effect
