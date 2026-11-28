@@ -11,21 +11,18 @@ Plasma 6 and LXQt; the core is DE-agnostic):
 | `mx4-config` | the settings GUI | a C++/Qt6 + QML binary (CMake) |
 | config | shared INI | `~/.config/mx4desktop/config.ini`, written with sane defaults on first run |
 | udev rule | grants the session r/w on the receiver's hidraw node | `70-mx-master-4.rules` (`uaccess`, Logitech VID `046d`) |
-| autostart | portable login autostart | XDG `mx4desktop.desktop` (`Exec=mx4d-supervise mx4d`) |
+| autostart | the single login entry point | XDG `mx4desktop.desktop` (`Exec=mx4-session-start`) |
 | KWin script | native-Wayland focus bridge | `mx4-focus-bridge` — **Plasma-Wayland-only, installed not enabled** |
 
-> **Only the daemon needs to autostart.** It lazy-launches the overlay on demand
-> (and on the Actions-Ring trigger), so you never autostart the overlay yourself.
-
-> **`mx4d-supervise`** relaunches the daemon with backoff so a device that is
-> still asleep at login (Bolt wake latency), or one that goes to sleep
-> mid-session, doesn't leave haptics dead until the next login — see the
-> comments in `packaging/autostart/mx4desktop.desktop`. `packaging/install.sh`
-> installs it to `~/.local/bin/mx4d-supervise` and rewrites `Exec=` to absolute
-> paths. **The Debian packaging recipe currently ships the
-> autostart template as-is without installing `mx4d-supervise` to `/usr/bin`**,
-> so autostart from a distro package currently has no supervisor on `PATH` —
-> use `packaging/install.sh` if you hit this.
+> **One login entry point: `mx4-session-start`.** The XDG autostart entry runs it on
+> every desktop. With a systemd user manager it starts `mx4desktop.service` and
+> `mx4-overlay.service`; starting an already-running unit is a no-op, so autostart plus
+> `systemctl --user enable` never gives two daemons. This also covers desktops such as
+> Cinnamon, which never reach `graphical-session.target`, so enabled units would not
+> start by themselves there. Without systemd it runs the daemon under `mx4d-supervise`,
+> which relaunches it with backoff while the mouse is still asleep at login, and stops
+> once the daemon exits cleanly. The daemon itself refuses to run twice: it exits if
+> another `mx4d` already owns its D-Bus name.
 
 ## Dependencies
 
@@ -79,21 +76,29 @@ Useful flags: `--enable-autostart`, `--no-udev`, `--prefix DIR` (install under
 
 ### Starting / stopping
 
+**Every login, any desktop (recommended):**
+
+```bash
+packaging/install.sh --enable-autostart   # installs the XDG entry -> mx4-session-start
+```
+
 **systemd (user manager present):**
 
 ```bash
 systemctl --user start  mx4desktop.service mx4-overlay.service   # this session
-systemctl --user enable --now mx4desktop.service mx4-overlay.service   # every login
+systemctl --user enable --now mx4desktop.service mx4-overlay.service   # every login*
 systemctl --user stop   mx4-overlay.service mx4desktop.service   # graceful: restores the panel
 ```
+
+\* `enable` only takes effect on desktops that reach `graphical-session.target`
+(GNOME, Plasma); on Cinnamon use the autostart entry above. Using both is safe.
 
 **OpenRC / runit / s6 / no systemd user manager:**
 
 ```bash
 mx4d --verbose &                          # daemon; lazy-launches the overlay on demand
 pkill -TERM -f 'python.* -m mx4d'         # stop (graceful: restores the Actions Ring panel)
-# autostart at login (no systemd):
-packaging/install.sh --enable-autostart
+# autostart at login: packaging/install.sh --enable-autostart (as above)
 #   or: cp ~/.local/share/mx4desktop/autostart/mx4desktop.desktop ~/.config/autostart/
 ```
 
@@ -101,7 +106,8 @@ Either way: edit settings with `mx4-config` (or "MX Master 4 Settings" in the me
 and trigger the ring without a hardware tap with:
 
 ```bash
-dbus-send --session --dest=dev.usidiamond.mx4 /dev/usidiamond/mx4 \
+mx4-show            # or the raw call (--type=method_call is required):
+dbus-send --session --type=method_call --dest=dev.usidiamond.mx4 /dev/usidiamond/mx4 \
   dev.usidiamond.mx4.Daemon.ShowMenu string:default
 ```
 

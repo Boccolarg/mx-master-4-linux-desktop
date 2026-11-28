@@ -40,7 +40,13 @@ while true; do
     "$@" &
     child=$!
     wait "$child"
+    rc=$?
     child=0
+    # A clean exit (0) means stop: another mx4d already runs, or it was asked to
+    # quit. Failures (device lost / not found yet: exit 1) are restarted.
+    if [ "$rc" -eq 0 ]; then
+        exit 0
+    fi
     # A run that stayed up a good while was healthy and merely lost the device
     # (mouse slept); reset the backoff so the reconnect after a wake is prompt.
     if [ $(( SECONDS - start )) -ge 20 ]; then

@@ -95,6 +95,9 @@ class Mx4Daemon:
         self.trigger: Optional[TriggerWatcher] = None
         self.sources: list[Source] = []
         self._dbus_service = None
+        # Session bus + our claimed name (see _claim_bus_name); None without D-Bus.
+        self._bus = None
+        self._bus_name = None
         self._overlay: Optional[OverlayController] = None
         self._mainloop = None
         self._shutdown_done = False
@@ -583,6 +586,12 @@ class Mx4Daemon:
     # -- run -------------------------------------------------------------
     def run(self) -> int:
         """Set up everything and enter the GLib mainloop. Returns exit code."""
+        if not self._claim_bus_name():
+            logger.warning(
+                "another mx4d already owns %s; not starting a second daemon",
+                DBUS_BUS_NAME,
+            )
+            return 0
         self.setup()
         self._start_dbus()
 
@@ -643,16 +652,40 @@ class Mx4Daemon:
         """
         return 1 if self._device_lost.is_set() else 0
 
-    def _start_dbus(self) -> None:
-        """Claim the session bus name and publish the daemon object."""
+    def _claim_bus_name(self) -> bool:
+        """Own our D-Bus name before touching the mouse; False if it is taken.
+
+        Claimed with do_not_queue, so a second daemon (autostart plus an
+        enabled unit, a manual start, ...) learns at once that one is already
+        running and exits before diverting the panel: two daemons would fight
+        over it. Without a usable session bus we carry on (D-Bus is optional).
+        """
         try:
             import dbus
+            import dbus.exceptions
             import dbus.mainloop.glib
             import dbus.service
-
+        except ImportError:
+            return True
+        try:
             dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
             bus = dbus.SessionBus()
-            name = dbus.service.BusName(DBUS_BUS_NAME, bus)
+            self._bus_name = dbus.service.BusName(DBUS_BUS_NAME, bus, do_not_queue=True)
+            self._bus = bus
+        except dbus.exceptions.NameExistsException:
+            return False
+        except Exception as exc:  # noqa: BLE001 - no session bus: run without it
+            logger.warning("no usable session D-Bus (%s); continuing without it", exc)
+        return True
+
+    def _start_dbus(self) -> None:
+        """Publish the daemon object on the name claimed by _claim_bus_name."""
+        if self._bus is None or self._bus_name is None:
+            logger.warning("no session D-Bus name; D-Bus service not published")
+            return
+        try:
+            bus = self._bus
+            name = self._bus_name
             service_cls = _make_dbus_service_class()
             self._dbus_service = service_cls(self, bus, name)
             # Overlay control shares this connection (its async Show/Hide calls

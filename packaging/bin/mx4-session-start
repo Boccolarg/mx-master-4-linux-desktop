@@ -1,0 +1,33 @@
+#!/bin/sh
+# mx4-session-start — the single login entry point for MX Master 4 Linux Desktop.
+# The XDG autostart entry (mx4desktop.desktop) runs this, on any desktop.
+#
+# * With a systemd user manager that has our units: start them. `start` is a
+#   no-op for a unit that is already running (e.g. one enabled through
+#   graphical-session.target), so autostart + enabled units never give two
+#   daemons. It also covers desktops such as Cinnamon that never reach
+#   graphical-session.target, where enabled units would not start by themselves.
+# * Otherwise (OpenRC, runit, s6, no units installed): run the daemon under
+#   mx4d-supervise, which restarts it while the mouse is asleep at login.
+#
+# The daemon refuses to start twice anyway (it exits if its D-Bus name is
+# taken), so a stray second start is harmless.
+set -u
+
+# Prefer the copies installed next to this script: ~/.local/bin is often not on
+# PATH for programs started by the session manager.
+HERE="$(dirname "$(readlink -f "$0")")"
+pick() {
+    if [ -x "${HERE}/$1" ]; then echo "${HERE}/$1"; else echo "$1"; fi
+}
+
+if command -v systemctl >/dev/null 2>&1 \
+   && systemctl --user show-environment >/dev/null 2>&1 \
+   && systemctl --user cat mx4desktop.service >/dev/null 2>&1; then
+    # The units need the graphical session's environment (X11/Wayland display).
+    systemctl --user import-environment DISPLAY XAUTHORITY WAYLAND_DISPLAY \
+        XDG_CURRENT_DESKTOP 2>/dev/null
+    exec systemctl --user start mx4desktop.service mx4-overlay.service
+fi
+
+exec "$(pick mx4d-supervise)" "$(pick mx4d)"
