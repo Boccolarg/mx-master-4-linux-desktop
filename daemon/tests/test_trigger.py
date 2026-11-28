@@ -294,22 +294,50 @@ def test_takes_panel_back_when_another_program_releases_it(
     assert divert_writes() == 2
 
 
-def test_take_back_is_rate_limited(transport, fake_device, monkeypatch):
+def test_take_back_is_rate_limited_then_retried(transport, fake_device, monkeypatch):
     import mx4d.trigger as trig
 
     monkeypatch.setattr(trig, "RECLAIM_DELAY", 0.01)
     monkeypatch.setattr(trig, "RECLAIM_LIMIT", 2)
+    monkeypatch.setattr(trig, "RECLAIM_WINDOW", 0.8)
     watcher = TriggerWatcher(transport, 0x0D)
     assert watcher.start() is True
     idx = fake_device.device_index
+
+    def diverts() -> int:
+        return sum(
+            1
+            for r in fake_device.requests
+            if r[2] == 0x0D and (r[3] >> 4) == 0x3 and r[6] == 0x33
+        )
+
+    # Four releases in quick succession: only RECLAIM_LIMIT take-backs.
     for _ in range(4):
         fake_device.send_notification(_foreign_set_reply(idx, ACTIONS_RING_CID, 0x22))
-        time.sleep(0.15)
-    diverts = sum(
-        1
-        for r in fake_device.requests
-        if r[2] == 0x0D and (r[3] >> 4) == 0x3 and r[6] == 0x33
-    )
-    # The initial capture plus at most RECLAIM_LIMIT take-backs.
-    assert diverts == 1 + 2
+        time.sleep(0.08)
+    assert diverts() == 1 + 2
+    # Once the window has room again, the panel is taken back without waiting
+    # for another release.
+    time.sleep(0.9)
+    assert diverts() == 1 + 2 + 1
     watcher.stop()
+
+
+def test_retry_after_limit_respects_stop(transport, fake_device, monkeypatch):
+    import mx4d.trigger as trig
+
+    monkeypatch.setattr(trig, "RECLAIM_DELAY", 0.01)
+    monkeypatch.setattr(trig, "RECLAIM_LIMIT", 1)
+    monkeypatch.setattr(trig, "RECLAIM_WINDOW", 0.4)
+    watcher = TriggerWatcher(transport, 0x0D)
+    assert watcher.start() is True
+    idx = fake_device.device_index
+    for _ in range(2):
+        fake_device.send_notification(_foreign_set_reply(idx, ACTIONS_RING_CID, 0x22))
+        time.sleep(0.1)
+    watcher.stop()
+    time.sleep(0.5)
+    # The last setCidReporting is the restore (0x22): the pending retry did
+    # not capture the panel again after stop().
+    sets = [r for r in fake_device.requests if r[2] == 0x0D and (r[3] >> 4) == 0x3]
+    assert sets[-1][6] == 0x22

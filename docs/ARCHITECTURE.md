@@ -253,7 +253,8 @@ Actions Ring panel:
   raw-XY reporting, via a confirmed HID++ request. Tap, hold and flick work out
   of the box. The divert is re-applied whenever the receiver reports that the
   mouse reconnected, or when another program's `setCidReporting` reply shows it
-  released the panel (Familiar does at start-up; at most five times a minute),
+  released the panel (Familiar does, several times per start; at most ten
+  times a minute, then once more when the minute clears),
   and always restored on shutdown.
 * `false` — the daemon never touches the panel and only listens, in case
   another tool diverts it. Haptics, ambient mapping and overlay control still

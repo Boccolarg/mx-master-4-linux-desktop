@@ -261,4 +261,6 @@ never touches the panel and only listens, in case another tool diverts it.
 the panel). Familiar resets every button capture it finds when it starts. Every
 program on the receiver sees every reply, so the daemon notices another
 program's `setCidReporting` releasing the panel and captures it again after half
-a second, at most five times a minute so two tools can never loop.
+a second. One Familiar start releases it about three times, so the daemon allows
+ten take-backs a minute; past that it waits until the minute clears and captures
+the panel once more, so two tools that both want it only trade it slowly.
