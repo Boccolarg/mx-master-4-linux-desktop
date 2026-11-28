@@ -139,6 +139,13 @@ play-pause` when `mx4-playpause` is missing, `xterm` as the last terminal).
 Action launching uses `QProcess` with an **argv list** (quote-aware split) —
 there is **no shell**, so menu labels/commands cannot inject.
 
+**Per-app rings** are ordinary `[radial:<id>]` sections: the daemon maps the
+focused window to an id through `[app_rings]` and passes it to `Show(menuId)`.
+For keyboard-shortcut slots use `mx4-keys` (e.g. `1/command = mx4-keys
+ctrl+shift+p`): the overlay starts an action just before it closes, so the
+helper waits until the focus has left the ring and then sends the keys with
+`xdotool`.
+
 ## Wayland vs X11 (honest note)
 
 A normal Wayland client **cannot** read the global cursor position nor place a

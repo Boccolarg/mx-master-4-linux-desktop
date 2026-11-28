@@ -159,3 +159,15 @@ def transport(fake_device):
     )
     yield t
     t.close()
+
+
+@pytest.fixture(autouse=True)
+def _isolated_config_path(tmp_path, monkeypatch):
+    """Point the daemon's config path at an empty temp file location.
+
+    Per-app rings re-read the config on every trigger, so without this a test
+    tap would consult the developer's own ~/.config/mx4desktop/config.ini.
+    """
+    import mx4d.config as cfgmod
+
+    monkeypatch.setattr(cfgmod, "CONFIG_PATH", str(tmp_path / "config.ini"))

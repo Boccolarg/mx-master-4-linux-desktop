@@ -301,9 +301,21 @@ center/icon = utilities-system-monitor
 default_menu = default
 count = 6               ; + 1/id, 1/label, 1/icon, 1/command … per segment
 
+[app_rings]             ; per-app rings: window class = ring id
+com.microsoft.vscode = editor  ; a tap over VS Code shows [radial:editor]
+
 [overlay]
 command = mx4-radial    ; how the daemon lazily launches the overlay
 ```
+
+**Per-app rings.** On a tap, a flick or an empty `ShowMenu`, the daemon looks up
+the focused window's `WM_CLASS` (X11 `_NET_ACTIVE_WINDOW`; the KWin bridge's last
+`FocusChanged` app in a Wayland session) only when `[app_rings]` lists any app,
+and passes the mapped ring id to `Overlay.Show()`. The overlay already resolves
+any id to `[radial:<id>]`, so per-app rings needed no overlay change. The daemon
+re-reads `[app_rings]` when the file changes, like the overlay re-reads rings on
+every show. Shortcut slots use the `mx4-keys` helper, which waits for the focus
+to leave the ring before sending keys with `xdotool`.
 
 The radial **center action defaults to the auto-detected Task Manager**: the
 running desktop's own monitor first (`gnome-system-monitor` on Cinnamon,

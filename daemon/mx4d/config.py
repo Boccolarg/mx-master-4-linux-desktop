@@ -414,3 +414,64 @@ def load_config(path: str = CONFIG_PATH, *, write_defaults: bool = True) -> Mx4C
         except OSError as exc:
             logger.warning("could not write default config: %s", exc)
     return config
+
+
+# [app_rings]: the focused app's own ring. Keys are window classes (WM_CLASS
+# instance or class, matched case-insensitively), values are ring ids, each a
+# [radial:<id>] section the overlay already knows how to show:
+#
+#   [app_rings]
+#   com.microsoft.vscode = editor
+#   antigravity-ide = editor
+#
+# Read on every trigger (cached by mtime) so edits apply without a restart,
+# the same way the overlay re-reads its rings on every show.
+APP_RINGS_SECTION = "app_rings"
+
+
+def read_app_rings(path: str = CONFIG_PATH) -> dict[str, str]:
+    """Return the ``[app_rings]`` mapping (lowercased app -> ring id)."""
+    parser = _new_parser()
+    try:
+        parser.read(path, encoding="utf-8")
+    except (OSError, configparser.Error) as exc:
+        logger.warning("could not read %s (%s); no app rings", path, exc)
+        return {}
+    if not parser.has_section(APP_RINGS_SECTION):
+        return {}
+    rings: dict[str, str] = {}
+    for app, ring in parser.items(APP_RINGS_SECTION):
+        app, ring = app.strip().lower(), ring.strip()
+        if app and ring:
+            rings[app] = ring
+    return rings
+
+
+class AppRings:
+    """``[app_rings]`` lookups that follow edits to the config file."""
+
+    def __init__(self, path: str = CONFIG_PATH) -> None:
+        self.path = path
+        self._stamp: Optional[tuple[int, int]] = None
+        self._rings: dict[str, str] = {}
+
+    def mapping(self) -> dict[str, str]:
+        """The current mapping, re-read only when the file changed."""
+        try:
+            st = os.stat(self.path)
+            stamp: Optional[tuple[int, int]] = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            stamp = None
+        if stamp != self._stamp:
+            self._stamp = stamp
+            self._rings = read_app_rings(self.path) if stamp is not None else {}
+        return self._rings
+
+    def ring_for(self, names: tuple[str, ...]) -> Optional[str]:
+        """The ring id for the first of ``names`` that has one, else ``None``."""
+        rings = self.mapping()
+        for name in names:
+            ring = rings.get(name.lower())
+            if ring:
+                return ring
+        return None

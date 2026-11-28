@@ -15,10 +15,12 @@ Gentoo were dropped from this fork because nobody could build or test them.
   and it **never runs as root**. It runs as a per-user session process (XDG autostart or, where
   available, a `systemctl --user` unit). Hardware access is granted by the shipped udev
   `uaccess` rule, not by privilege.
-- **Two userland helpers** are shipped and must be present in every package:
+- **Three userland helpers** are shipped and must be present in every package:
   - `mx4-show` — invokes the Actions Ring overlay (requires `dbus-send`).
   - `mx4-playpause` — MPRIS play/pause helper. Uses `qdbus6`/`qdbus` only when it can really
     reach the bus, otherwise `dbus-send` (always present).
+  - `mx4-keys` — sends a keyboard shortcut to the app under the ring, for per-app rings
+    (needs `xdotool` and `xprop`).
 
 After installing, **re-plug the Logitech Bolt receiver once** so the shipped udev
 uaccess rule grants your login session access to the device, then run `mx4-config` to set up
@@ -71,7 +73,8 @@ Package names were cross-checked against the live Debian package database.
   bookworm/Ubuntu 24.04 ship 5.x).
 - **Recommends:** `qdbus-qt6` (provides `/usr/bin/qdbus6` on trixie/Ubuntu — the fast
   `mx4-playpause` path; only a Recommends because bookworm ships `qdbus` off-`PATH`, so the
-  `dbus-send` fallback covers it).
+  `dbus-send` fallback covers it); `xdotool` and `x11-utils` (`mx4-keys` shortcut slots and the
+  Cinnamon menu slot of the built-in ring).
 
 ### What was fixed
 

@@ -6,12 +6,14 @@
 # button's existing behaviour — it just asks the running daemon to show the ring,
 # so you keep whatever your panel/buttons already do.
 #
-#   mx4-show            # show the default menu
-#   mx4-show <menuId>   # show a named menu ([radial:<menuId>] in the config)
+#   mx4-show            # show what a panel tap shows: the focused app's ring
+#                       # ([app_rings] in the config), else the default ring
+#   mx4-show <menuId>   # show a named menu ([radial:<menuId>] in the config;
+#                       # "default" is always the main ring)
 #
 # Requires the mx4d daemon to be running (it lazy-launches the overlay).
 # --type=method_call matters: without it (or --print-reply) dbus-send emits a
 # *signal*, which the daemon never receives, so the ring would never open.
 exec dbus-send --session --type=method_call \
     --dest=dev.usidiamond.mx4 /dev/usidiamond/mx4 \
-    dev.usidiamond.mx4.Daemon.ShowMenu "string:${1:-default}"
+    dev.usidiamond.mx4.Daemon.ShowMenu "string:${1:-}"

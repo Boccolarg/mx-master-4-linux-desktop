@@ -92,7 +92,8 @@ AUTOSTART_ENABLED="${AUTOSTART_DIR}/mx4desktop.desktop"
 # and under `set -e` that would abort the script on a second (idempotent) run.
 rm_if() { local p; for p in "$@"; do [[ -e "$p" ]] && { rm -rf "$p" && log "removed $p"; }; done; :; }
 rm_if "${BIN_DIR}/mx4-radial" "${BIN_DIR}/mx4-config" "${BIN_DIR}/mx4d" "${BIN_DIR}/mx4-show" \
-      "${BIN_DIR}/mx4-playpause" "${BIN_DIR}/mx4d-supervise" "${BIN_DIR}/mx4-session-start" \
+      "${BIN_DIR}/mx4-playpause" "${BIN_DIR}/mx4-keys" "${BIN_DIR}/mx4d-supervise" \
+      "${BIN_DIR}/mx4-session-start" \
       "${DESKTOP_FILE}" "${LIB_DIR}" "${AUTOSTART_TEMPLATE}"
 # Only remove an enabled autostart entry if it is OURS (Exec runs
 # mx4-session-start, or mx4d in older installs), so a hand-rolled user entry is

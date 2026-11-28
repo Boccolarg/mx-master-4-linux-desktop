@@ -180,6 +180,13 @@ log "installed ${BIN_DIR}/mx4-show"
 install -Dm755 "${SCRIPT_DIR}/bin/mx4-playpause" "${BIN_DIR}/mx4-playpause"
 log "installed ${BIN_DIR}/mx4-playpause"
 
+# mx4-keys: send a keyboard shortcut to the app under the ring (for per-app
+# rings, e.g. "mx4-keys ctrl+shift+p" in an editor's ring). Needs xdotool.
+install -Dm755 "${SCRIPT_DIR}/bin/mx4-keys" "${BIN_DIR}/mx4-keys"
+log "installed ${BIN_DIR}/mx4-keys"
+command -v xdotool >/dev/null 2>&1 || \
+    log "note: install xdotool for mx4-keys shortcuts and the Cinnamon menu slot"
+
 # --- 2. install the daemon as a python package (NO venv, NO pip) -------------
 step "Installing the daemon package"
 # Replace the package tree atomically-ish: clear the old copy, copy fresh, so a
