@@ -5,6 +5,11 @@ Documentation=https://github.com/Boccolarg/mx-master-4-linux-desktop
 # display and the notification daemon are available.
 After=graphical-session.target
 PartOf=graphical-session.target
+# Familiar (buttons, gestures, scrolling) resets every button diversion it
+# finds when it starts, so start after it when both start together. If it
+# restarts later, the daemon notices and captures the panel again. No effect
+# when Familiar is not installed.
+After=familiard.service
 
 [Service]
 Type=simple

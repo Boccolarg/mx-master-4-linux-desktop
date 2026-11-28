@@ -1,8 +1,8 @@
 # Installing mx-master-4-desktop
 
 This addon has three runtime components and a few data files. It is
-**init-agnostic** (systemd *or* OpenRC / runit / s6 / …) and **DE-aware** (KDE
-Plasma 6 and LXQt; the core is DE-agnostic):
+**init-agnostic** (systemd *or* OpenRC / runit / s6 / …) and **DE-aware**
+(Cinnamon, KDE Plasma 6 and LXQt; the core is DE-agnostic):
 
 | Component | What it is | Built / shipped as |
 |---|---|---|
@@ -65,8 +65,8 @@ packaging/install.sh --enable-autostart   # …and start mx4d at every login
   units and prints `systemctl --user` commands; on OpenRC / anything else it
   prints `mx4d &` / `pkill` guidance and **never calls systemctl**,
 - **detects the desktop**: installs the KWin focus-bridge **only on Plasma**; on
-  LXQt/X11 it is skipped (the daemon's `_NET_ACTIVE_WINDOW` focus source is
-  native and complete there),
+  Cinnamon, LXQt and other X11 desktops it is skipped (the daemon's
+  `_NET_ACTIVE_WINDOW` focus source is native and complete there),
 - installs the udev rule to `/etc/udev/rules.d/` (the one `sudo` step; skip with
   `--no-udev`),
 - writes the default config **only if none exists** (never overwrites yours).
@@ -92,6 +92,9 @@ systemctl --user stop   mx4-overlay.service mx4desktop.service   # graceful: res
 
 \* `enable` only takes effect on desktops that reach `graphical-session.target`
 (GNOME, Plasma); on Cinnamon use the autostart entry above. Using both is safe.
+The autostart entry also starts [Familiar](https://github.com/Gingerbreadfork/familiar)'s
+`familiard.service` when it is enabled, since on Cinnamon it would not start either;
+the daemon is ordered after it.
 
 **OpenRC / runit / s6 / no systemd user manager:**
 
@@ -135,7 +138,7 @@ KWin script. It never deletes an autostart entry that is not ours.
   # (or System Settings > Window Management > KWin Scripts)
   ```
 
-- **X11 / LXQt (and Plasma-X11):** the overlay appears **at the cursor**, and
+- **X11 (Cinnamon, LXQt, Plasma-X11):** the overlay appears **at the cursor**, and
   focus haptics work natively via `_NET_ACTIVE_WINDOW` — **no KWin script needed**.
 
 ---
@@ -165,6 +168,8 @@ fits how you want to use the mouse:
 
 1. **A global hotkey or a spare button — recommended, changes nothing else.** Bind the
    installed `mx4-show` helper to a shortcut:
+   - **Cinnamon:** System Settings → Keyboard → Shortcuts → Custom Shortcuts → Add custom
+     shortcut → command `mx4-show`.
    - **KDE Plasma:** System Settings → Shortcuts → Custom Shortcuts → new → command `mx4-show`.
    - **LXQt:** Preferences → Shortcut Keys → add → command `mx4-show`.
 

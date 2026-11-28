@@ -8,8 +8,8 @@ C++/Qt6 radial overlay (`mx4-radial`).
 
 It talks to `/dev/hidraw*` directly — it does **not** depend on Solaar /
 `logitech_receiver`. No root is required when the receiver's hidraw node carries
-a session udev ACL (it does on a normal desktop login). Targets **KDE Plasma 6**
-and **LXQt**; the HID/haptics core is desktop-environment agnostic.
+a session udev ACL (it does on a normal desktop login). Targets **Cinnamon**,
+**KDE Plasma 6** and **LXQt**; the HID/haptics core is desktop-environment agnostic.
 
 ## Requirements
 
@@ -27,7 +27,7 @@ one source and logs it; the daemon keeps running.
 The daemon needs read+write on the receiver's `/dev/hidraw*` node. On a normal
 logind desktop session the node is automatically granted a per-session **uaccess
 ACL** to the active user, so **no root and no extra setup** are needed — this is
-the expected path on KDE Plasma / LXQt.
+the expected path on Cinnamon, KDE Plasma and LXQt.
 
 If your login does *not* grant that ACL (some minimal/headless setups), install a
 udev rule and re-plug the receiver (or `udevadm trigger`):
@@ -97,8 +97,10 @@ systemctl --user enable --now mx4desktop.service
 ```
 
 The unit is `WantedBy=graphical-session.target` so it starts once the session
-bus, display and notification daemon are up. SIGTERM is handled gracefully so
-the diverted panel is always restored on stop.
+bus, display and notification daemon are up. Desktops such as Cinnamon never
+reach that target; there the autostart entry's `mx4-session-start` starts the
+units. SIGTERM is handled gracefully so the diverted panel is always restored on
+stop.
 
 ## D-Bus interface
 
@@ -190,9 +192,10 @@ command = mx4-radial      ; how the daemon lazily launches the overlay process;
 ```
 
 The `[radial] center/command` defaults to the auto-detected system monitor:
-`plasma-systemmonitor` (KDE) → `qps` / `lxtask` (LXQt) →
-`gnome-system-monitor` → `ksysguard` (deprecated, last), falling back to
-`xterm -e htop`. This is the **same key** the C++/Qt6 overlay's `MenuConfig`
+the running desktop's own one first (`gnome-system-monitor` on Cinnamon,
+`plasma-systemmonitor` on KDE, `qps` / `lxtask` on LXQt), then
+`plasma-systemmonitor` → `qps` → `lxtask` → `gnome-system-monitor` →
+`ksysguard` (deprecated, last), falling back to `xterm -e htop`. This is the **same key** the C++/Qt6 overlay's `MenuConfig`
 reads, so editing it affects both the daemon and the future overlay. (The legacy
 `center_action` key is still read for backward compatibility.)
 
@@ -205,7 +208,7 @@ reads, so editing it affects both the daemon and the future overlay. (The legacy
   and, for ambient events, falls back to the closest supported waveform rather
   than going silent. The defaults ship as supported waveforms.
 - **Wayland focus changes:** the focus source watches X11 `_NET_ACTIVE_WINDOW`
-  (native on LXQt/X11; covers Xwayland on Plasma). Native-Wayland-only clients
+  (native on Cinnamon and LXQt on X11; covers Xwayland on Plasma). Native-Wayland-only clients
   may not surface there — a KWin-script bridge is the planned complement.
 - **System sounds** are best-effort and off by default (coarse: any new playback
   stream triggers it, and notification sounds are already covered by the
@@ -249,7 +252,13 @@ prerequisite (the daemon enables it together with the capture) and
 `tests/test_daemon.py` for the
 flick/seek-scrub state-transition coverage.
 
-**Only one HID++ manager can own the receiver.** Quit Solaar (or Logi
-Options+) while the daemon runs: two programs fighting over the divert leave the
-panel in whatever state the last writer chose. With `divert_panel = false` the
-daemon never touches the panel and only listens, in case another tool diverts it.
+**Only one HID++ manager can own the panel.** Quit Solaar (or Logi Options+)
+while the daemon runs: two programs fighting over the divert leave the panel in
+whatever state the last writer chose. With `divert_panel = false` the daemon
+never touches the panel and only listens, in case another tool diverts it.
+
+**Familiar** can run alongside (it owns the buttons and gestures, the daemon owns
+the panel). Familiar resets every button capture it finds when it starts. Every
+program on the receiver sees every reply, so the daemon notices another
+program's `setCidReporting` releasing the panel and captures it again after half
+a second, at most five times a minute so two tools can never loop.

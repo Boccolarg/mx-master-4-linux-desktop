@@ -15,8 +15,8 @@ It deliberately does **not** import Solaar / ``logitech_receiver``: it talks to
 ``/dev/hidraw*`` directly, exactly like ``tools/haptic_test.py``. No root is
 required when the receiver node carries a session udev ACL.
 
-Designed to run on both KDE Plasma 6 and LXQt; the haptics/HID core is fully
-desktop-environment agnostic.
+Designed to run on Cinnamon, KDE Plasma 6 and LXQt; the haptics/HID core is
+fully desktop-environment agnostic.
 """
 
 __all__ = ["__version__"]

@@ -22,8 +22,8 @@ namespace mx4 {
  *    toolbar-equivalent, which is the type that *can* take keyboard focus
  *    (a "dock" type cannot).
  *
- *  - X11 (LXQt / Plasma-X11): a plain frameless Qt::Tool window placed AT the
- *    cursor (X11 lets us query QCursor::pos()). Nicer UX, for free.
+ *  - X11 (Cinnamon / LXQt / Plasma-X11): a plain frameless Qt::Tool window
+ * placed AT the cursor (X11 lets us query QCursor::pos()). Nicer UX, for free.
  *
  * Never throws / never crashes if LayerShellQt is missing or the platform is
  * neither: it degrades to a plain frameless top-most window.

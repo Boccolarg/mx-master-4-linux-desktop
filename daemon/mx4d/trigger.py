@@ -44,6 +44,7 @@ import atexit
 import logging
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from typing import Optional
 
@@ -85,6 +86,16 @@ RECEIVER_LINK_DOWN = 0x40
 # After a reconnect, wait a moment for the mouse to settle, then re-divert.
 REDIVERT_DELAY = 0.7
 REDIVERT_ATTEMPTS = 4
+
+# Another HID++ client releasing the panel. Every process on the receiver sees
+# every reply, so we notice when another program's setCidReporting clears our
+# divert: Familiar, for one, resets every diversion it finds when it starts. We
+# take the panel back after a short pause (letting that program finish its
+# start-up pass), but at most RECLAIM_LIMIT times per RECLAIM_WINDOW seconds,
+# so two tools that both insist on the panel can never loop.
+RECLAIM_DELAY = 0.5
+RECLAIM_LIMIT = 5
+RECLAIM_WINDOW = 60.0
 
 # setCidReporting flag bits (flags byte 1). Each value bit is followed by its
 # "valid"/update bit, as in Solaar (flag | flag << 1) and Familiar. Verified on
@@ -220,6 +231,10 @@ class TriggerWatcher:
         # a reply from the reader thread, so sharing it could deadlock.
         self._state_lock = threading.Lock()
         self._atexit_registered = False
+        # Take-back bookkeeping (see RECLAIM_*), guarded by _state_lock.
+        self._reclaim_times: deque[float] = deque()
+        self._reclaim_pending = False
+        self._reclaim_gave_up = False
 
     # -- lifecycle -------------------------------------------------------
     def start(self) -> bool:
@@ -376,9 +391,10 @@ class TriggerWatcher:
     def _redivert_after_reconnect(self) -> None:
         for attempt in range(REDIVERT_ATTEMPTS):
             time.sleep(REDIVERT_DELAY)
-            if not self._started:
+            result = self._divert_if_started()
+            if result is None:
                 return
-            if self._set_divert(True):
+            if result:
                 logger.info(
                     "mouse reconnected; re-captured Actions Ring CID 0x%04X", self.cid
                 )
@@ -387,6 +403,74 @@ class TriggerWatcher:
         logger.error(
             "mouse reconnected but CID 0x%04X could not be re-captured", self.cid
         )
+
+    def _divert_if_started(self) -> Optional[bool]:
+        """Re-divert from a worker thread; ``None`` if the watcher has stopped.
+
+        Holds ``_lock`` so it cannot interleave with :meth:`stop`: a re-divert
+        landing just after the restore would leave the mouse diverted on exit.
+        """
+        with self._lock:
+            if not self._started:
+                return None
+            return self._set_divert(True)
+
+    # -- another program releasing the panel ----------------------------
+    def _on_foreign_reply(self, report: bytes) -> None:
+        """Take the panel back when another HID++ client un-diverts it.
+
+        Called on the reader thread for replies to OTHER programs' requests
+        (ours are consumed by the transport). Only a setCidReporting reply for
+        our device and CID whose flags clear the divert counts; the reply
+        echoes the request, e.g. ``11 01 0d 35 01 a0 22 ..`` from Familiar.
+        """
+        if not self.divert or not self._started:
+            return
+        if len(report) < 7 or report[0] != LONG_REPORT_ID:
+            return
+        if report[1] != self.transport.device_index:
+            return
+        if (report[3] >> 4) & 0x0F != REPROG_FN_SET_CID_REPORTING:
+            return
+        if ((report[4] << 8) | report[5]) != self.cid:
+            return
+        flags = report[6]
+        if not flags & _FLAG_DIVERT_VALID or flags & _FLAG_DIVERT:
+            return  # it did not release the divert
+        now = time.monotonic()
+        with self._state_lock:
+            if self._reclaim_pending:
+                return
+            while self._reclaim_times and now - self._reclaim_times[0] > RECLAIM_WINDOW:
+                self._reclaim_times.popleft()
+            if len(self._reclaim_times) >= RECLAIM_LIMIT:
+                if not self._reclaim_gave_up:
+                    self._reclaim_gave_up = True
+                    logger.warning(
+                        "another program keeps releasing CID 0x%04X; leaving it "
+                        "alone for now (set trigger.divert_panel = false if that "
+                        "program should own the panel)",
+                        self.cid,
+                    )
+                return
+            self._reclaim_gave_up = False
+            self._reclaim_times.append(now)
+            self._reclaim_pending = True
+        logger.info(
+            "another program (software id 0x%X) released CID 0x%04X; taking it back",
+            report[3] & 0x0F,
+            self.cid,
+        )
+        threading.Thread(target=self._reclaim, name="mx4-reclaim", daemon=True).start()
+
+    def _reclaim(self) -> None:
+        try:
+            time.sleep(RECLAIM_DELAY)
+            if self._divert_if_started():
+                logger.info("re-captured Actions Ring CID 0x%04X", self.cid)
+        finally:
+            with self._state_lock:
+                self._reclaim_pending = False
 
     # -- notification handling ------------------------------------------
     def _on_notification(self, report: bytes) -> None:
@@ -401,7 +485,9 @@ class TriggerWatcher:
             return
         func_nibble = report[3]
         if (func_nibble & 0x0F) != 0:
-            return  # a reply with a software id, not a notification
+            # A reply to another program's request (ours never get here).
+            self._on_foreign_reply(report)
+            return
         event = (func_nibble >> 4) & 0x0F
         if event == REPROG_EVENT_DIVERTED_BUTTONS:
             self._on_buttons_event(report)

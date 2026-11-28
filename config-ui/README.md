@@ -6,7 +6,7 @@ It edits the **shared INI** the daemon and the overlay both read/write
 waveforms through the running daemon.
 
 Built on plain **QtQuick Controls 2** — **no KF6 dependency** — so it runs on
-**KDE Plasma 6** *and* **LXQt** (and anywhere Qt6 is present).
+**Cinnamon**, **KDE Plasma 6** and **LXQt** (and anywhere Qt6 is present).
 
 ## What it edits
 
@@ -82,7 +82,8 @@ with a `QDBusServiceWatcher` so the UI updates as the daemon appears / leaves.
 
 - `src/main.cpp` — app, QML engine, style fallback (Fusion on non-Plasma), backend wiring.
 - `src/ConfigModel.{h,cpp}` — the working-copy model + the configparser-compatible
-  INI reader/writer (load / save / revert / dirty; segment + source editing).
+  INI reader/writer (load / save / revert / dirty; segment + source editing). An empty
+  ring is seeded from `common/DesktopDefaults.h`, the same built-in ring the overlay shows.
 - `src/DaemonBridge.{h,cpp}` — QtDBus client for PlayHaptic / SetLevel / GetCapabilities
   and the supported-waveform marking.
 - `qml/Main.qml` — the settings window (all sections + footer).

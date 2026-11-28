@@ -1,0 +1,169 @@
+// Unit test for common/DesktopDefaults.h: the built-in ring each desktop gets,
+// with the installed programs and theme icons faked.
+//
+// Build and run (from the repository root):
+//   g++ -std=c++17 -fPIC common/tests/test_desktop_defaults.cpp -I common
+//       $(pkg-config --cflags --libs Qt6Gui) -o /tmp/test_desktop_defaults
+//   /tmp/test_desktop_defaults
+
+#include "DesktopDefaults.h"
+
+#include <cstdio>
+#include <QCoreApplication>
+#include <QProcess>
+#include <QSet>
+
+namespace {
+int failures = 0;
+
+void check(const QString &what, const QString &got, const QString &want)
+{
+    if (got != want) {
+        std::fprintf(stderr, "FAIL %s\n  got:  [%s]\n  want: [%s]\n",
+            qPrintable(what), qPrintable(got), qPrintable(want));
+        ++failures;
+    }
+}
+
+using namespace mx4::defaults;
+
+Environment fakeEnv(Desktop desktop, const QSet<QString> &programs,
+    const QSet<QString> &icons = {})
+{
+    Environment env;
+    env.desktop = desktop;
+    env.hasProgram
+        = [programs](const QString &name) { return programs.contains(name); };
+    env.hasIcon = [icons](const QString &name) { return icons.contains(name); };
+    return env;
+}
+
+QString slotCommand(const QVector<Slot> &ring, const QString &id)
+{
+    for (const Slot &slot : ring) {
+        if (slot.id == id) {
+            return slot.argv.join(QLatin1Char(' '));
+        }
+    }
+    return QStringLiteral("<missing>");
+}
+
+QString slotField(
+    const QVector<Slot> &ring, const QString &id, QString Slot::*field)
+{
+    for (const Slot &slot : ring) {
+        if (slot.id == id) {
+            return slot.*field;
+        }
+    }
+    return QStringLiteral("<missing>");
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+
+    // Desktop detection.
+    check("xdg X-Cinnamon",
+        QString::number(int(desktopFromNames("X-Cinnamon"))),
+        QString::number(int(Desktop::Cinnamon)));
+    check("xdg KDE", QString::number(int(desktopFromNames("KDE"))),
+        QString::number(int(Desktop::Plasma)));
+    check("xdg LXQt", QString::number(int(desktopFromNames("LXQt"))),
+        QString::number(int(Desktop::LXQt)));
+    check("xdg list", QString::number(int(desktopFromNames("ubuntu:GNOME"))),
+        QString::number(int(Desktop::Other)));
+    check("session fallback",
+        QString::number(int(desktopFromNames("", "cinnamon"))),
+        QString::number(int(Desktop::Cinnamon)));
+
+    // A Linux Mint Cinnamon install, with the KDE monitor also present.
+    const QSet<QString> mint
+        = {"xdotool", "dbus-send", "cinnamon-screensaver-command",
+            "x-terminal-emulator", "gnome-terminal", "gnome-system-monitor",
+            "plasma-systemmonitor", "ulauncher", "playerctl", "mx4-playpause"};
+    const Environment cinnamon = fakeEnv(
+        Desktop::Cinnamon, mint, {"app-launcher", "workspace-switcher"});
+    const QVector<Slot> cRing = builtinRing(cinnamon);
+    check("cinnamon task manager", taskManager(cinnamon).join(' '),
+        "gnome-system-monitor");
+    check("cinnamon menu", slotCommand(cRing, "appmenu"), "xdotool key super");
+    check("cinnamon workspace", slotCommand(cRing, "switchdesktop"),
+        "dbus-send --session --type=method_call --dest=org.Cinnamon "
+        "/org/Cinnamon "
+        "org.Cinnamon.switchWorkspaceRight");
+    check("cinnamon workspace label",
+        slotField(cRing, "switchdesktop", &Slot::label), "Next Workspace");
+    check("cinnamon lock", slotCommand(cRing, "lock"),
+        "cinnamon-screensaver-command --lock");
+    check("cinnamon terminal", slotCommand(cRing, "terminal"),
+        "x-terminal-emulator");
+    check(
+        "play/pause helper", slotCommand(cRing, "playpause"), "mx4-playpause");
+    check("menu icon from theme", slotField(cRing, "appmenu", &Slot::icon),
+        "app-launcher");
+    check("workspace icon from theme",
+        slotField(cRing, "switchdesktop", &Slot::icon), "workspace-switcher");
+    check("custom slot is empty", slotCommand(cRing, "custom"), "");
+
+    // Cinnamon without xdotool: a launcher instead of the menu key, and the
+    // workspace switch still goes through Cinnamon's D-Bus.
+    QSet<QString> noXdotool = mint;
+    noXdotool.remove("xdotool");
+    const QVector<Slot> cRing2
+        = builtinRing(fakeEnv(Desktop::Cinnamon, noXdotool));
+    check("cinnamon no xdotool menu", slotCommand(cRing2, "appmenu"),
+        "ulauncher");
+    check("unknown icons keep the first name",
+        slotField(cRing2, "appmenu", &Slot::icon), "applications-all");
+
+    // Plasma keeps KWin, KRunner and its own monitor, even with GNOME tools
+    // around.
+    const Environment plasma = fakeEnv(Desktop::Plasma,
+        {"qdbus6", "krunner", "konsole", "plasma-systemmonitor",
+            "gnome-system-monitor", "xdotool", "playerctl"});
+    const QVector<Slot> pRing = builtinRing(plasma);
+    check("plasma task manager", taskManager(plasma).join(' '),
+        "plasma-systemmonitor");
+    check("plasma menu", slotCommand(pRing, "appmenu"), "krunner");
+    check("plasma desktop", slotCommand(pRing, "switchdesktop"),
+        "qdbus6 org.kde.KWin /KWin nextDesktop");
+    check("plasma label", slotField(pRing, "switchdesktop", &Slot::label),
+        "Next Desktop");
+    check("plasma lock", slotCommand(pRing, "lock"), "loginctl lock-session");
+    check("plasma terminal", slotCommand(pRing, "terminal"), "konsole");
+    check("playerctl without the helper", slotCommand(pRing, "playpause"),
+        "playerctl play-pause");
+
+    // Another X11 desktop: EWMH workspace switch, generic tools.
+    const QVector<Slot> oRing
+        = builtinRing(fakeEnv(Desktop::Other, {"xdotool", "rofi", "kitty"}));
+    check("other desktop switch", slotCommand(oRing, "switchdesktop"),
+        "xdotool set_desktop --relative 1");
+    check("other launcher", slotCommand(oRing, "appmenu"), "rofi -show drun");
+    check("other terminal", slotCommand(oRing, "terminal"), "kitty");
+
+    // Nothing installed: still runnable-shaped commands.
+    const QVector<Slot> bare = builtinRing(fakeEnv(Desktop::Other, {}));
+    check("bare task manager",
+        taskManager(fakeEnv(Desktop::Other, {})).join(' '), "xterm -e htop");
+    check("bare menu falls back to a terminal", slotCommand(bare, "appmenu"),
+        "xterm");
+
+    // joinCommand round-trips through QProcess::splitCommand.
+    const QStringList tricky
+        = {"notify-send", "Hello, world", "say \"hi\"", "plain"};
+    check("joinCommand round trip",
+        QProcess::splitCommand(joinCommand(tricky)).join('|'),
+        tricky.join('|'));
+    check("joinCommand plain", joinCommand({"dbus-send", "--session"}),
+        "dbus-send --session");
+
+    if (failures == 0) {
+        std::printf("test_desktop_defaults: all checks passed\n");
+        return 0;
+    }
+    std::fprintf(stderr, "test_desktop_defaults: %d failure(s)\n", failures);
+    return 1;
+}

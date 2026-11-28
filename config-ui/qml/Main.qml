@@ -3,8 +3,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 
-// MX Master 4 settings window. Portable QtQuick Controls 2 (works on Plasma 6
-// and LXQt, no KF6). "Config" is the C++ ConfigModel, "Daemon" the DaemonBridge.
+// MX Master 4 settings window. Portable QtQuick Controls 2 (works on Cinnamon,
+// Plasma 6 and LXQt, no KF6). "Config" is the C++ ConfigModel, "Daemon" the DaemonBridge.
 ApplicationWindow {
     id: win
     visible: true
@@ -262,7 +262,7 @@ ApplicationWindow {
                     TextField {
                         Layout.fillWidth: true
                         text: Config.centerCommand
-                        placeholderText: qsTr("e.g. plasma-systemmonitor (no shell)")
+                        placeholderText: qsTr("e.g. gnome-system-monitor (no shell)")
                         Accessible.name: qsTr("Center command")
                         onEditingFinished: Config.centerCommand = text
                     }

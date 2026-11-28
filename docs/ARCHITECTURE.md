@@ -2,7 +2,7 @@
 
 How `mx-master-4-desktop` is built, as shipped. Three cooperating pieces over the
 session D-Bus, sharing one INI file, on top of a single raw-`hidraw` HID++ link.
-Runs on **KDE Plasma 6** (Wayland + X11) and **LXQt** (X11); the device + haptics
+Runs on **Cinnamon** (X11), **KDE Plasma 6** (Wayland + X11) and **LXQt** (X11); the device + haptics
 core is desktop-environment agnostic.
 
 For the device-level reverse-engineering this stands on (HID++ features, the
@@ -252,7 +252,9 @@ Actions Ring panel:
 * `auto` (the default) or `true` — the daemon diverts the panel, together with
   raw-XY reporting, via a confirmed HID++ request. Tap, hold and flick work out
   of the box. The divert is re-applied whenever the receiver reports that the
-  mouse reconnected, and always restored on shutdown.
+  mouse reconnected, or when another program's `setCidReporting` reply shows it
+  released the panel (Familiar does at start-up; at most five times a minute),
+  and always restored on shutdown.
 * `false` — the daemon never touches the panel and only listens, in case
   another tool diverts it. Haptics, ambient mapping and overlay control still
   work.
@@ -292,7 +294,7 @@ divert_panel = auto     ; auto / true = capture the panel | false = never touch 
 waveform = HAPPY_ALERT  ; played on a trigger press
 
 [radial]
-center/command = plasma-systemmonitor  ; auto-detected Task Manager (no shell)
+center/command = gnome-system-monitor  ; auto-detected Task Manager (no shell)
 center/label = Task Manager
 center/icon = utilities-system-monitor
 default_menu = default
@@ -302,20 +304,25 @@ count = 6               ; + 1/id, 1/label, 1/icon, 1/command … per segment
 command = mx4-radial    ; how the daemon lazily launches the overlay
 ```
 
-The radial **center action defaults to the auto-detected Task Manager**:
+The radial **center action defaults to the auto-detected Task Manager**: the
+running desktop's own monitor first (`gnome-system-monitor` on Cinnamon,
+`plasma-systemmonitor` on KDE, `qps` / `lxtask` on LXQt), then
 `plasma-systemmonitor` → `qps` → `lxtask` → `gnome-system-monitor` →
 `ksysguard` → `xterm -e htop`, first present on `PATH`. The daemon, overlay and
-config GUI use the **same ordered candidate list** so all three agree.
+config GUI use the **same order** so all three agree. The rest of the built-in
+ring comes from `common/DesktopDefaults.h`, shared by the overlay and the config
+GUI, and uses the desktop's own tools (Cinnamon's menu, D-Bus workspace switch
+and screensaver; KRunner and KWin on Plasma).
 
 ---
 
 ## 9. Per-desktop behaviour
 
-| Concern | Plasma 6 Wayland | Plasma 6 / LXQt X11 |
+| Concern | Plasma 6 Wayland | Cinnamon / Plasma 6 / LXQt X11 |
 |---|---|---|
 | Overlay surface | LayerShellQt `LayerOverlay`, keyboard `OnDemand`, **center-screen** (Wayland can't read the cursor or place absolutely) | frameless `Qt::Tool`, top-most, **at the cursor** |
 | Focus events | Xwayland via `_NET_ACTIVE_WINDOW`; pure-Wayland via opt-in `mx4-focus-bridge` | native `_NET_ACTIVE_WINDOW` (complete) |
-| Init | systemd user units *or* XDG autostart | XDG autostart (no `systemctl --user` on OpenRC/runit/s6) |
+| Init | systemd user units *or* XDG autostart | XDG autostart (no `systemctl --user` on OpenRC/runit/s6); on Cinnamon the autostart entry starts the systemd units, since `graphical-session.target` is never reached |
 
 The installer is **init-agnostic** (XDG autostart primary; systemd user units
 additionally on systemd) and installs the KWin focus-bridge **only on Plasma**

@@ -2,8 +2,8 @@
 
 Watches the root window's ``_NET_ACTIVE_WINDOW`` property via ``PropertyNotify``
 and emits a focus event whenever the active window changes. This is the correct
-portable path on X11 and is fully native on LXQt; on KDE Plasma it covers the
-Xwayland session (``DISPLAY=:1`` here).
+portable path on X11 and is fully native on Cinnamon and LXQt; on KDE Plasma it
+covers the Xwayland session (``DISPLAY=:1`` here).
 
 Honest limitation: native-Wayland-only clients may not surface a change in
 ``_NET_ACTIVE_WINDOW`` because they are not X11 windows. A KWin-script bridge to

@@ -58,9 +58,38 @@ def parse_divert_panel(value: str) -> str:
     return DIVERT_DEFAULT
 
 
+DESKTOP_CINNAMON = "cinnamon"
+DESKTOP_PLASMA = "plasma"
+DESKTOP_LXQT = "lxqt"
+DESKTOP_OTHER = ""
+
+
+def current_desktop(environ: Optional[dict[str, str]] = None) -> str:
+    """Return the running desktop: one of the ``DESKTOP_*`` constants.
+
+    ``XDG_CURRENT_DESKTOP`` is a colon list ("X-Cinnamon", "KDE", "LXQt",
+    "ubuntu:GNOME"); ``DESKTOP_SESSION`` is the fallback. Mirrors
+    ``currentDesktop()`` in common/DesktopDefaults.h.
+    """
+    env = os.environ if environ is None else environ
+    names = env.get("XDG_CURRENT_DESKTOP", "").split(":")
+    if not any(n.strip() for n in names):
+        names = [env.get("DESKTOP_SESSION", "")]
+    for raw in names:
+        name = raw.strip().lower()
+        if name in ("x-cinnamon", "cinnamon"):
+            return DESKTOP_CINNAMON
+        if name in ("kde", "plasma"):
+            return DESKTOP_PLASMA
+        if name == "lxqt":
+            return DESKTOP_LXQT
+    return DESKTOP_OTHER
+
+
 # Ordered task-manager candidates: (binary, full command). The center radial
-# action defaults to the first candidate whose binary is present. KDE first,
-# then LXQt, then generic, then a terminal htop as the universal fallback.
+# action defaults to the first candidate whose binary is present: the running
+# desktop's own monitor first, then KDE, LXQt and generic ones, then a terminal
+# htop as the universal fallback. Must match common/DesktopDefaults.h.
 TASK_MANAGER_CANDIDATES: list[tuple[str, str]] = [
     ("plasma-systemmonitor", "plasma-systemmonitor"),
     ("qps", "qps"),
@@ -68,18 +97,27 @@ TASK_MANAGER_CANDIDATES: list[tuple[str, str]] = [
     ("gnome-system-monitor", "gnome-system-monitor"),
     ("ksysguard", "ksysguard"),
 ]
+DESKTOP_TASK_MANAGERS: dict[str, list[tuple[str, str]]] = {
+    DESKTOP_CINNAMON: [("gnome-system-monitor", "gnome-system-monitor")],
+    DESKTOP_PLASMA: [("plasma-systemmonitor", "plasma-systemmonitor")],
+    DESKTOP_LXQT: [("qps", "qps"), ("lxtask", "lxtask")],
+}
 # Final fallback always works if a terminal + htop exist; if not, still returned
 # as the documented default so the config is never empty.
 TASK_MANAGER_FALLBACK = "xterm -e htop"
 
 
-def detect_task_manager() -> str:
+def detect_task_manager(desktop: Optional[str] = None) -> str:
     """Return a command to launch the system task manager / monitor.
 
-    Probes :data:`TASK_MANAGER_CANDIDATES` in order (KDE -> LXQt -> generic) and
-    returns the first whose binary is on ``PATH``; otherwise ``xterm -e htop``.
+    Probes the desktop's own monitor, then :data:`TASK_MANAGER_CANDIDATES` in
+    order, and returns the first whose binary is on ``PATH``; otherwise
+    ``xterm -e htop``. ``desktop`` defaults to :func:`current_desktop`.
     """
-    for binary, command in TASK_MANAGER_CANDIDATES:
+    if desktop is None:
+        desktop = current_desktop()
+    candidates = DESKTOP_TASK_MANAGERS.get(desktop, []) + TASK_MANAGER_CANDIDATES
+    for binary, command in candidates:
         if shutil.which(binary) is not None:
             return command
     # Prefer the documented terminal fallback only if both parts exist.
