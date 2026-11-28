@@ -6,10 +6,15 @@ import os
 
 from mx4d import config as cfgmod
 from mx4d.config import (
+    DESKTOP_CINNAMON,
+    DESKTOP_LXQT,
+    DESKTOP_OTHER,
+    DESKTOP_PLASMA,
     DIVERT_AUTO,
     DIVERT_FALSE,
     DIVERT_TRUE,
     TASK_MANAGER_FALLBACK,
+    current_desktop,
     default_config,
     detect_task_manager,
     load_config,
@@ -82,6 +87,28 @@ def test_detect_task_manager_plasma_wins(monkeypatch):
     )
     # KDE is first in the candidate order.
     assert detect_task_manager() == "plasma-systemmonitor"
+
+
+def test_current_desktop_parses_xdg_list():
+    assert current_desktop({"XDG_CURRENT_DESKTOP": "X-Cinnamon"}) == DESKTOP_CINNAMON
+    assert current_desktop({"XDG_CURRENT_DESKTOP": "KDE"}) == DESKTOP_PLASMA
+    assert current_desktop({"XDG_CURRENT_DESKTOP": "LXQt"}) == DESKTOP_LXQT
+    assert current_desktop({"XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}) == DESKTOP_OTHER
+    # DESKTOP_SESSION only when XDG_CURRENT_DESKTOP is missing.
+    assert current_desktop({"DESKTOP_SESSION": "cinnamon"}) == DESKTOP_CINNAMON
+    assert current_desktop({}) == DESKTOP_OTHER
+
+
+def test_detect_task_manager_prefers_the_desktops_own(monkeypatch):
+    present = {"plasma-systemmonitor", "gnome-system-monitor"}
+    monkeypatch.setattr(
+        cfgmod.shutil,
+        "which",
+        lambda name: ("/usr/bin/" + name) if name in present else None,
+    )
+    assert detect_task_manager(DESKTOP_CINNAMON) == "gnome-system-monitor"
+    assert detect_task_manager(DESKTOP_PLASMA) == "plasma-systemmonitor"
+    assert detect_task_manager(DESKTOP_OTHER) == "plasma-systemmonitor"
 
 
 def test_detect_task_manager_fallback(monkeypatch):

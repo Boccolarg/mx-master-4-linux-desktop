@@ -29,19 +29,20 @@ struct MenuItem
 
 /**
  * Loads the radial menu definition. Reads ~/.config/mx4desktop/config.ini
- * [radial] when present, otherwise yields a sensible built-in default whose
- * CENTER action is the auto-detected task manager / system monitor.
+ * [radial] when present, otherwise yields the desktop-aware built-in default
+ * (common/DesktopDefaults.h) whose CENTER action is the auto-detected task
+ * manager / system monitor.
  *
  * Config schema (INI), all keys optional:
  *   [radial]
  *   center/label=Task Manager
  *   center/icon=utilities-system-monitor
- *   center/command=plasma-systemmonitor
+ *   center/command=gnome-system-monitor
  *   count=6
  *   1/id=launcher
  *   1/label=Launcher
  *   1/icon=system-run
- *   1/command=krunner
+ *   1/command=ulauncher
  *   ...
  * "command" is split with QProcess::splitCommand (quote-aware, NO shell).
  *

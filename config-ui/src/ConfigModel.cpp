@@ -1,5 +1,6 @@
 #include "ConfigModel.h"
 
+#include "DesktopDefaults.h"
 #include "RawIni.h"
 
 #include <QDir>
@@ -86,48 +87,12 @@ QString divertTriState(const QVariant &v)
     return QStringLiteral("auto"); // default / unrecognised
 }
 
-// First-on-PATH task manager command. MUST match config.py / MenuConfig.cpp
-// ordering so the GUI's default center action agrees with both processes.
+// The center's default command: the running desktop's own task manager,
+// the same choice as the overlay and the daemon (common/DesktopDefaults.h).
 QString detectTaskManager()
 {
-    static const QVector<QStringList> candidates = {
-        {QStringLiteral("plasma-systemmonitor")},
-        {QStringLiteral("qps")},
-        {QStringLiteral("lxtask")},
-        {QStringLiteral("gnome-system-monitor")},
-        {QStringLiteral("ksysguard")},
-        {QStringLiteral("xterm"), QStringLiteral("-e"), QStringLiteral("htop")},
-    };
-    for (const QStringList &argv : candidates) {
-        if (!QStandardPaths::findExecutable(argv.first()).isEmpty()) {
-            return argv.join(QLatin1Char(' '));
-        }
-    }
-    return QStringLiteral("xterm -e htop");
-}
-
-// First-on-PATH application launcher / start menu. MUST mirror MenuConfig.cpp's
-// detectAppLauncher ordering so the GUI's default agrees with the overlay.
-QString detectAppLauncher()
-{
-    static const QVector<QStringList> candidates = {
-        {QStringLiteral("krunner")},
-        {QStringLiteral("lxqt-runner")},
-        {QStringLiteral("rofi"), QStringLiteral("-show"), QStringLiteral("drun")},
-        {QStringLiteral("wofi"), QStringLiteral("--show"), QStringLiteral("drun")},
-        {QStringLiteral("ulauncher")},
-        {QStringLiteral("albert"), QStringLiteral("toggle")},
-        {QStringLiteral("xfce4-appfinder")},
-        {QStringLiteral("synapse")},
-        {QStringLiteral("gmrun")},
-        {QStringLiteral("dmenu_run")},
-    };
-    for (const QStringList &argv : candidates) {
-        if (!QStandardPaths::findExecutable(argv.first()).isEmpty()) {
-            return argv.join(QLatin1Char(' '));
-        }
-    }
-    return QStringLiteral("xterm");
+    return defaults::joinCommand(
+        defaults::taskManager(defaults::Environment {}));
 }
 
 } // namespace
@@ -241,30 +206,18 @@ void ConfigModel::load()
             : QStringLiteral("command");
         m_segmentList.push_back(seg);
     }
-    // If the file had no segments at all, seed the same built-in default ring the
-    // overlay would show, so the editor opens with something useful (mirrors
-    // MenuConfig::loadBuiltinDefault). A SAVE then persists it explicitly.
+    // If the file had no segments at all, seed the built-in ring the overlay
+    // would show (both come from common/DesktopDefaults.h), so the editor opens
+    // with something useful. A SAVE then persists it explicitly.
     if (!exists || m_segmentList.isEmpty()) {
-        m_segmentList = {
-            {QStringLiteral("appmenu"), QStringLiteral("Applications"),
-             QStringLiteral("applications-all"), QStringLiteral("command"),
-             detectAppLauncher()},
-            {QStringLiteral("switchdesktop"), QStringLiteral("Next Desktop"),
-             QStringLiteral("virtual-desktops"), QStringLiteral("command"),
-             QStringLiteral("qdbus6 org.kde.KWin /KWin nextDesktop")},
-            {QStringLiteral("playpause"), QStringLiteral("Play / Pause"),
-             QStringLiteral("media-playback-start"), QStringLiteral("command"),
-             QStringLiteral("playerctl play-pause")},
-            {QStringLiteral("lock"), QStringLiteral("Lock Screen"),
-             QStringLiteral("system-lock-screen"), QStringLiteral("command"),
-             QStringLiteral("loginctl lock-session")},
-            {QStringLiteral("terminal"), QStringLiteral("Terminal"),
-             QStringLiteral("utilities-terminal"), QStringLiteral("command"),
-             QStringLiteral("xterm")},
-            {QStringLiteral("custom"), QStringLiteral("Custom"),
-             QStringLiteral("application-x-executable"), QStringLiteral("noop"),
-             QString()},
-        };
+        m_segmentList.clear();
+        for (const defaults::Slot &slot :
+            defaults::builtinRing(defaults::Environment {})) {
+            m_segmentList.push_back(Segment {slot.id, slot.label, slot.icon,
+                slot.argv.isEmpty() ? QStringLiteral("noop")
+                                    : QStringLiteral("command"),
+                defaults::joinCommand(slot.argv)});
+        }
     }
 
     // [overlay]

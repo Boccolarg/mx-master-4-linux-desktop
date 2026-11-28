@@ -1,5 +1,6 @@
 #include "MenuConfig.h"
 
+#include "DesktopDefaults.h"
 #include "RawIni.h"
 
 #include <QDir>
@@ -10,56 +11,6 @@
 namespace mx4 {
 
 namespace {
-
-// Resolve a program name against PATH (or accept an absolute path that exists).
-bool onPath(const QString &program)
-{
-    if (program.isEmpty()) {
-        return false;
-    }
-    if (QDir::isAbsolutePath(program)) {
-        return QFileInfo(program).isExecutable();
-    }
-    return !QStandardPaths::findExecutable(program).isEmpty();
-}
-
-// Pick the qdbus binary that actually exists (Qt6 ships it as qdbus6 on many
-// distros; older setups have qdbus). Falls back to "qdbus6" so the argv is
-// still well-formed if neither is found (start simply fails & is logged).
-QString qdbusBin()
-{
-    for (const auto &name : {QStringLiteral("qdbus6"), QStringLiteral("qdbus")}) {
-        if (!QStandardPaths::findExecutable(name).isEmpty()) {
-            return name;
-        }
-    }
-    return QStringLiteral("qdbus6");
-}
-
-// First-on-PATH application launcher / "start menu" for this environment.
-// krunner (KDE) does not exist on LXQt, so we probe a cross-desktop list and
-// fall back to a terminal. Kept ordered so the result is deterministic.
-QStringList detectAppLauncher()
-{
-    static const QVector<QStringList> candidates = {
-        {QStringLiteral("krunner")},
-        {QStringLiteral("lxqt-runner")},
-        {QStringLiteral("rofi"), QStringLiteral("-show"), QStringLiteral("drun")},
-        {QStringLiteral("wofi"), QStringLiteral("--show"), QStringLiteral("drun")},
-        {QStringLiteral("ulauncher")},
-        {QStringLiteral("albert"), QStringLiteral("toggle")},
-        {QStringLiteral("xfce4-appfinder")},
-        {QStringLiteral("synapse")},
-        {QStringLiteral("gmrun")},
-        {QStringLiteral("dmenu_run")},
-    };
-    for (const QStringList &argv : candidates) {
-        if (onPath(argv.first())) {
-            return argv;
-        }
-    }
-    return {QStringLiteral("xterm")}; // last resort: a terminal to launch apps
-}
 
 // Quote-aware split with NO shell semantics. Empty/garbage yields {}.
 QStringList splitCommand(const QString &command)
@@ -90,73 +41,27 @@ QString MenuConfig::configPath()
 
 QStringList MenuConfig::detectTaskManager()
 {
-    // Ordered preference: Plasma -> LXQt -> generic -> terminal fallback. This
-    // MUST match the daemon's config.py TASK_MANAGER_CANDIDATES order so both
-    // processes pick the same center action: plasma-systemmonitor -> qps ->
-    // lxtask -> gnome-system-monitor -> ksysguard (deprecated, last) -> htop.
-    static const QVector<QStringList> candidates = {
-        {QStringLiteral("plasma-systemmonitor")},
-        {QStringLiteral("qps")},
-        {QStringLiteral("lxtask")},
-        {QStringLiteral("gnome-system-monitor")},
-        {QStringLiteral("ksysguard")},
-        {QStringLiteral("xterm"), QStringLiteral("-e"), QStringLiteral("htop")},
-    };
-    for (const QStringList &argv : candidates) {
-        if (onPath(argv.first())) {
-            return argv;
-        }
-    }
-    // Last resort: still hand back something runnable-shaped.
-    return {QStringLiteral("xterm"), QStringLiteral("-e"), QStringLiteral("htop")};
+    // Same choice as the settings window and the daemon (config.py): the
+    // running desktop's own monitor first (see common/DesktopDefaults.h).
+    return defaults::taskManager(defaults::Environment {});
 }
 
 void MenuConfig::loadBuiltinDefault()
 {
-    const QStringList taskMgr = detectTaskManager();
-    const QStringList appLauncher = detectAppLauncher();
-
-    m_center = MenuItem{
-        QStringLiteral("taskmanager"),
-        QStringLiteral("Task Manager"),
-        QStringLiteral("utilities-system-monitor"),
-        QStringLiteral("command"),
-        taskMgr,
-    };
-
-    // Sensible default ring (all user-editable later). Programs are launched
-    // only if present; a missing program simply fails the QProcess start and
-    // is logged, never crashes. The first slot is the auto-detected application
-    // launcher / start menu, so the ring always "includes the app menu".
-    m_segments = {
-        {QStringLiteral("appmenu"), QStringLiteral("Applications"),
-         QStringLiteral("applications-all"), QStringLiteral("command"),
-         appLauncher},
-
-        {QStringLiteral("switchdesktop"), QStringLiteral("Next Desktop"),
-         QStringLiteral("virtual-desktops"), QStringLiteral("command"),
-         // Portable-ish: try qdbus to bump KWin's current desktop; harmless no-op
-         // elsewhere. Kept as an argv (no shell). Binary name resolved at
-         // load time (qdbus6 on Qt6 distros, else qdbus).
-         {qdbusBin(), QStringLiteral("org.kde.KWin"),
-          QStringLiteral("/KWin"), QStringLiteral("nextDesktop")}},
-
-        {QStringLiteral("playpause"), QStringLiteral("Play / Pause"),
-         QStringLiteral("media-playback-start"), QStringLiteral("command"),
-         {QStringLiteral("playerctl"), QStringLiteral("play-pause")}},
-
-        {QStringLiteral("lock"), QStringLiteral("Lock Screen"),
-         QStringLiteral("system-lock-screen"), QStringLiteral("command"),
-         {QStringLiteral("loginctl"), QStringLiteral("lock-session")}},
-
-        {QStringLiteral("terminal"), QStringLiteral("Terminal"),
-         QStringLiteral("utilities-terminal"), QStringLiteral("command"),
-         {QStringLiteral("xterm")}},
-
-        {QStringLiteral("custom"), QStringLiteral("Custom"),
-         QStringLiteral("application-x-executable"), QStringLiteral("noop"),
-         {}},
-    };
+    // Desktop-aware and shared with the settings window, so the editor opens
+    // on the same ring (see common/DesktopDefaults.h). The first slot is the
+    // desktop's application menu or launcher, so the ring always includes it.
+    const defaults::Environment env;
+    const defaults::Slot center = defaults::taskManagerCenter(env);
+    m_center = MenuItem {center.id, center.label, center.icon,
+        QStringLiteral("command"), center.argv};
+    m_segments.clear();
+    for (const defaults::Slot &slot : defaults::builtinRing(env)) {
+        m_segments.push_back(MenuItem {slot.id, slot.label, slot.icon,
+            slot.argv.isEmpty() ? QStringLiteral("noop")
+                                : QStringLiteral("command"),
+            slot.argv});
+    }
 }
 
 bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
