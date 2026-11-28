@@ -3,10 +3,11 @@
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
-#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusReply>
+#include <QDBusVariant>
 #include <QLoggingCategory>
 #include <QTimer>
 
@@ -28,6 +29,58 @@ constexpr int kCallTimeoutMs = 400;
 // of net horizontal slide. ~25 ms/unit makes a comfortable slide cover a useful
 // span (a few seconds to a couple of minutes) without being twitchy. Tunable.
 constexpr qlonglong kScrubUsPerUnit = 25000;
+
+// Every call goes through a plain QDBusMessage, never a QDBusInterface: the
+// QDBusInterface constructor introspects the remote object SYNCHRONOUSLY with
+// Qt's default 25 s timeout, so a wedged player could freeze the overlay's UI
+// thread, and every property read cost an extra Introspect round trip.
+
+// Properties.<method>(args) on the player, blocking for at most kCallTimeoutMs.
+QDBusMessage propsCall(
+    const QString &service, const QString &method, const QVariantList &args)
+{
+    QDBusMessage msg = QDBusMessage::createMethodCall(service,
+        QString::fromLatin1(kMprisPath), QString::fromLatin1(kPropsIface),
+        method);
+    msg.setArguments(args);
+    return QDBusConnection::sessionBus().call(
+        msg, QDBus::Block, kCallTimeoutMs);
+}
+
+// One Player property, or an invalid QVariant on error/timeout.
+QVariant getProp(const QString &service, const QString &name)
+{
+    const QDBusMessage reply = propsCall(service, QStringLiteral("Get"),
+        {QString::fromLatin1(kPlayerIface), name});
+    if (reply.type() != QDBusMessage::ReplyMessage
+        || reply.arguments().isEmpty()) {
+        return {};
+    }
+    return reply.arguments().constFirst().value<QDBusVariant>().variant();
+}
+
+// All Player properties in one round trip (empty on error/timeout).
+QVariantMap getAllProps(const QString &service)
+{
+    const QDBusMessage reply = propsCall(
+        service, QStringLiteral("GetAll"), {QString::fromLatin1(kPlayerIface)});
+    if (reply.type() != QDBusMessage::ReplyMessage
+        || reply.arguments().isEmpty()) {
+        return {};
+    }
+    return qdbus_cast<QVariantMap>(reply.arguments().constFirst());
+}
+
+// Fire-and-forget Player.<method>(args): never blocks the UI thread.
+void callPlayer(const QString &service, const QString &method,
+    const QVariantList &args = {})
+{
+    QDBusMessage msg = QDBusMessage::createMethodCall(service,
+        QString::fromLatin1(kMprisPath), QString::fromLatin1(kPlayerIface),
+        method);
+    msg.setArguments(args);
+    QDBusConnection::sessionBus().asyncCall(msg);
+}
 } // namespace
 
 MprisController::MprisController(QObject *parent)
@@ -70,13 +123,8 @@ void MprisController::pickPlayer()
         if (firstMpris.isEmpty()) {
             firstMpris = name;
         }
-        QDBusInterface props(name, QString::fromLatin1(kMprisPath),
-                             QString::fromLatin1(kPropsIface), bus);
-        props.setTimeout(kCallTimeoutMs);
-        const QDBusReply<QVariant> st =
-            props.call(QStringLiteral("Get"), QString::fromLatin1(kPlayerIface),
-                       QStringLiteral("PlaybackStatus"));
-        if (st.isValid() && st.value().toString() == QLatin1String("Playing")) {
+        if (getProp(name, QStringLiteral("PlaybackStatus")).toString()
+            == QLatin1String("Playing")) {
             playingMpris = name;
             break; // a playing player wins outright
         }
@@ -103,13 +151,7 @@ QVariant MprisController::playerProp(const QString &name) const
     if (m_service.isEmpty()) {
         return {};
     }
-    QDBusInterface props(m_service, QString::fromLatin1(kMprisPath),
-                         QString::fromLatin1(kPropsIface),
-                         QDBusConnection::sessionBus());
-    props.setTimeout(kCallTimeoutMs);
-    const QDBusReply<QVariant> reply = props.call(
-        QStringLiteral("Get"), QString::fromLatin1(kPlayerIface), name);
-    return reply.isValid() ? reply.value() : QVariant();
+    return getProp(m_service, name);
 }
 
 void MprisController::readAll()
@@ -129,7 +171,10 @@ void MprisController::readAll()
         return;
     }
 
-    const QVariantMap meta = qdbus_cast<QVariantMap>(playerProp(QStringLiteral("Metadata")));
+    // One GetAll instead of six separate Gets.
+    const QVariantMap props = getAllProps(m_service);
+    const QVariantMap meta
+        = qdbus_cast<QVariantMap>(props.value(QStringLiteral("Metadata")));
     m_title = meta.value(QStringLiteral("xesam:title")).toString();
     m_artist = qdbus_cast<QStringList>(meta.value(QStringLiteral("xesam:artist")))
                    .join(QStringLiteral(", "));
@@ -139,12 +184,12 @@ void MprisController::readAll()
                     .value<QDBusObjectPath>()
                     .path();
 
-    m_playing = playerProp(QStringLiteral("PlaybackStatus")).toString()
-                == QLatin1String("Playing");
-    m_canGoNext = playerProp(QStringLiteral("CanGoNext")).toBool();
-    m_canGoPrevious = playerProp(QStringLiteral("CanGoPrevious")).toBool();
-    m_canSeek = playerProp(QStringLiteral("CanSeek")).toBool();
-    m_position = playerProp(QStringLiteral("Position")).toLongLong();
+    m_playing = props.value(QStringLiteral("PlaybackStatus")).toString()
+        == QLatin1String("Playing");
+    m_canGoNext = props.value(QStringLiteral("CanGoNext")).toBool();
+    m_canGoPrevious = props.value(QStringLiteral("CanGoPrevious")).toBool();
+    m_canSeek = props.value(QStringLiteral("CanSeek")).toBool();
+    m_position = props.value(QStringLiteral("Position")).toLongLong();
 
     if (m_playing) {
         m_pollTimer->start();
@@ -202,10 +247,7 @@ void MprisController::playPause()
     if (m_service.isEmpty()) {
         return;
     }
-    QDBusInterface player(m_service, QString::fromLatin1(kMprisPath),
-                          QString::fromLatin1(kPlayerIface),
-                          QDBusConnection::sessionBus());
-    player.asyncCall(QStringLiteral("PlayPause"));
+    callPlayer(m_service, QStringLiteral("PlayPause"));
     // The PlaybackStatus updates after the call; re-read shortly to flip the
     // play/pause icon even for players that don't emit PropertiesChanged.
     QTimer::singleShot(150, this, &MprisController::readAll);
@@ -216,10 +258,7 @@ void MprisController::next()
     if (m_service.isEmpty()) {
         return;
     }
-    QDBusInterface player(m_service, QString::fromLatin1(kMprisPath),
-                          QString::fromLatin1(kPlayerIface),
-                          QDBusConnection::sessionBus());
-    player.asyncCall(QStringLiteral("Next"));
+    callPlayer(m_service, QStringLiteral("Next"));
     QTimer::singleShot(200, this, &MprisController::readAll);
 }
 
@@ -228,10 +267,7 @@ void MprisController::previous()
     if (m_service.isEmpty()) {
         return;
     }
-    QDBusInterface player(m_service, QString::fromLatin1(kMprisPath),
-                          QString::fromLatin1(kPlayerIface),
-                          QDBusConnection::sessionBus());
-    player.asyncCall(QStringLiteral("Previous"));
+    callPlayer(m_service, QStringLiteral("Previous"));
     QTimer::singleShot(200, this, &MprisController::readAll);
 }
 
@@ -240,14 +276,11 @@ void MprisController::seekTo(qlonglong positionUs)
     if (m_service.isEmpty() || !m_canSeek || m_trackId.isEmpty()) {
         return;
     }
-    QDBusInterface player(m_service, QString::fromLatin1(kMprisPath),
-                          QString::fromLatin1(kPlayerIface),
-                          QDBusConnection::sessionBus());
     // SetPosition(o TrackId, x Position) — absolute seek, ignored by the player
     // if TrackId no longer matches the current track (safe).
-    player.asyncCall(QStringLiteral("SetPosition"),
-                     QVariant::fromValue(QDBusObjectPath(m_trackId)),
-                     QVariant::fromValue<qlonglong>(positionUs));
+    callPlayer(m_service, QStringLiteral("SetPosition"),
+        {QVariant::fromValue(QDBusObjectPath(m_trackId)),
+            QVariant::fromValue<qlonglong>(positionUs)});
     m_position = positionUs; // optimistic; corrected by the next poll/refresh
     emit positionChanged();
 }
