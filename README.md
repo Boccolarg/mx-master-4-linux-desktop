@@ -129,6 +129,35 @@ Until you set up your own ring, the built-in one offers Applications, Next Works
 Play/Pause, Lock Screen, Terminal and a free slot, using your desktop's own tools: on
 Cinnamon its menu, workspace switch and screensaver; on Plasma KRunner and KWin.
 
+### Per-app rings
+
+Like Logi Options+, an app can have its own ring: tapping the panel (or running
+`mx4-show`) over that app opens it instead of the main one. Map the app's window class
+to a ring id in `[app_rings]`, and define that ring as `[radial:<id>]`:
+
+```ini
+[app_rings]
+code = editor          ; VS Code
+antigravity = editor   ; the same ring for another editor
+
+[radial:editor]
+center/label = Command Palette
+center/icon = system-search
+center/command = mx4-keys ctrl+shift+p
+count = 2
+1/label = Go to File
+1/icon = document-open
+1/command = mx4-keys ctrl+p
+2/label = Terminal
+2/icon = utilities-terminal
+2/command = mx4-keys ctrl+j
+```
+
+`xprop WM_CLASS` (then click the window) shows an app's class; either of the two names
+works, in any case. `mx4-keys` sends a keyboard shortcut to the app once the ring has
+closed (X11; needs `xdotool`). Edits apply on the next tap, no restart needed. Apps
+without their own ring keep the main one.
+
 ## Notes
 
 - **Waveforms are firmware-gated.** The tested unit supports `SHARP_COLLISION`,

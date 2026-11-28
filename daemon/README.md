@@ -112,7 +112,7 @@ stop.
 |---|---|---|---|
 | `PlayHaptic` | method | `s -> b` | Play a waveform by name or index (e.g. overlay tick). The blocking HID++ write is dispatched to the device-I/O worker; returns whether the request was accepted/queued. |
 | `SetLevel` | method | `i -> b` | Set the global haptic level (0..100). Dispatched to the device-I/O worker; returns whether the request was accepted/queued. |
-| `ShowMenu` | method | `s -> b` | Raise the radial overlay for the given menu id (empty → `[radial] default_menu`). Does exactly what an Actions-Ring press does for the overlay, so it is testable without a physical panel tap. Non-blocking. |
+| `ShowMenu` | method | `s -> b` | Raise the radial overlay for the given menu id (empty → what a tap opens: the focused app's ring from `[app_rings]`, else `[trigger] tap_menu`, else `[radial] default_menu`). Does exactly what an Actions-Ring press does for the overlay, so it is testable without a physical panel tap. Non-blocking. |
 | `GetCapabilities` | method | `() -> u` | Return the device's haptic capability bitmask. `mx4-config`'s `DaemonBridge` uses this to grey out waveforms the firmware doesn't support. |
 | `FocusChanged` | method | `s -> b` | Native-Wayland focus bridge: the opt-in `mx4-focus-bridge` KWin script calls this with the newly-focused app id so the daemon can drive the focus-change ambient source without `_NET_ACTIVE_WINDOW` (which pure-Wayland clients don't surface). |
 | `TriggerPressed` | signal | — | Emitted when the Actions Ring panel is pressed. |
@@ -185,6 +185,9 @@ center/label   = Task Manager
 center/icon    = utilities-system-monitor
 default_menu   = default  ; menu id passed to Overlay.Show() on a trigger press
 
+[app_rings]               ; per-app rings: window class = ring id
+code = editor             ; a tap over VS Code opens [radial:editor]
+
 [overlay]
 command = mx4-radial      ; how the daemon lazily launches the overlay process;
                           ; a bare name is resolved on PATH, an absolute path is
@@ -198,6 +201,16 @@ the running desktop's own one first (`gnome-system-monitor` on Cinnamon,
 `ksysguard` (deprecated, last), falling back to `xterm -e htop`. This is the **same key** the C++/Qt6 overlay's `MenuConfig`
 reads, so editing it affects both the daemon and the future overlay. (The legacy
 `center_action` key is still read for backward compatibility.)
+
+**Per-app rings.** On a tap, a flick or an empty `ShowMenu`, the daemon reads
+`[app_rings]` (re-read whenever the file changes, so no restart is needed) and,
+if any app is listed, looks up the focused window: `_NET_ACTIVE_WINDOW` and its
+`WM_CLASS` on X11 / Xwayland, or the last app the optional KWin bridge reported
+through `FocusChanged` in a Wayland session. The first of the window's class
+names (instance, then class; case-insensitive) with an entry picks the ring id
+handed to `Overlay.Show()`; the overlay shows `[radial:<id>]`. Without a match
+the tap ring is used as before. The window is only looked up when some app has
+a ring, so the feature costs nothing until it is configured.
 
 ## Known limitations / honest notes
 

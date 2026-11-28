@@ -29,7 +29,9 @@ import threading
 import time
 from typing import Optional
 
-from .config import DIVERT_FALSE, Mx4Config, load_config
+from . import config as config_mod
+from .activeapp import ActiveApp
+from .config import DIVERT_FALSE, AppRings, Mx4Config, load_config
 from .device import MX4Device, find_mx_master_4
 from .haptics import HapticEngine
 from .overlay import OverlayController
@@ -87,9 +89,14 @@ class Mx4Daemon:
         *,
         config: Optional[Mx4Config] = None,
         enable_trigger: bool = True,
+        config_path: Optional[str] = None,
     ) -> None:
         self.config = config or load_config()
         self.enable_trigger = enable_trigger
+        # Per-app rings: the focused window's class picks its own ring from
+        # [app_rings], re-read on every trigger (see ring_for_trigger).
+        self.app_rings = AppRings(config_path or config_mod.CONFIG_PATH)
+        self.active_app = ActiveApp()
         self.device: Optional[MX4Device] = None
         self.haptics: Optional[HapticEngine] = None
         self.trigger: Optional[TriggerWatcher] = None
@@ -468,8 +475,24 @@ class Mx4Daemon:
         if kind == "hold":
             self.show_media()
         else:
-            self.show_menu(self.config.trigger_tap_menu or None)
+            self.show_menu(self.ring_for_trigger())
         return False
+
+    def ring_for_trigger(self) -> Optional[str]:
+        """The ring a tap, flick or ``mx4-show`` opens.
+
+        The focused app's own ring when ``[app_rings]`` names it, otherwise
+        ``[trigger] tap_menu``, otherwise ``None`` (the default ring). The
+        focused window is only looked up when some app has a ring.
+        """
+        if self.app_rings.mapping():
+            names = self.active_app.names()
+            ring = self.app_rings.ring_for(names)
+            if ring:
+                logger.info("focused app %s -> ring %r", names[0], ring)
+                return ring
+            logger.debug("focused app %s has no ring of its own", names or "unknown")
+        return self.config.trigger_tap_menu or None
 
     def _buzz_trigger(self) -> None:
         """Play the trigger confirm tick on the device-I/O worker (best-effort)."""
@@ -548,7 +571,7 @@ class Mx4Daemon:
         )
         self._buzz_trigger()
         if self._overlay is not None:
-            self._overlay.show_flick_ring(self.config.trigger_tap_menu or None)
+            self._overlay.show_flick_ring(self.ring_for_trigger())
             self._overlay_visible = True
         return False
 
@@ -840,6 +863,7 @@ def _make_dbus_service_class():
             because it was accepted, just not played).
             """
             try:
+                self._daemon.active_app.remember(str(app_name))
                 self._daemon.on_event(
                     Event(KIND_FOCUS, {"app": str(app_name), "source": "kwin"})
                 )
@@ -855,10 +879,12 @@ def _make_dbus_service_class():
             Performs exactly what an Actions-Ring press does for the overlay
             (ensure the overlay is running, then ``Overlay.Show(menuId)``), so
             integration is testable without a physical panel tap. An empty
-            ``menu_id`` uses the configured ``[radial] default_menu``. Returns
-            whether the show request was dispatched. Non-blocking.
+            ``menu_id`` opens what a tap would (the focused app's ring, else
+            the tap/default ring). Returns whether the show request was
+            dispatched. Non-blocking.
             """
-            return bool(self._daemon.show_menu(str(menu_id)))
+            menu = str(menu_id).strip()
+            return bool(self._daemon.show_menu(menu or self._daemon.ring_for_trigger()))
 
         @dbus.service.signal(DBUS_INTERFACE, signature="")
         def TriggerPressed(self):  # noqa: N802

@@ -95,12 +95,23 @@ int main(int argc, char **argv)
 
     // removeSlotKeys drops count and "<n>/..." keys only.
     RawIni menu = RawIni::fromString(QStringLiteral(
-        "[radial]\ncount = 2\n1/id = a\n2/id = b\ncenter/label = Files\n"));
+        "[radial]\ncount = 2\n1/id = a\n2/id = b\ncenter/label = Files\n"
+        "[radial:editor]\ncount = 1\n1/command = mx4-keys ctrl+shift+p\n"
+        "[app_rings]\ncode = editor\n"));
     menu.removeSlotKeys(QStringLiteral("radial"));
     check("slot keys removed", menu.value("radial/1/id", QStringLiteral("-")).toString(),
           QStringLiteral("-"));
     check("center kept", menu.value("radial/center/label").toString(),
           QStringLiteral("Files"));
+    // The settings window rewrites only [radial]; per-app rings survive a save.
+    check("app ring slots kept",
+          menu.value(QStringLiteral("radial:editor"), QStringLiteral("1/command"),
+                     QString()).toString(),
+          QStringLiteral("mx4-keys ctrl+shift+p"));
+    check("app ring mapping kept",
+          menu.value(QStringLiteral("app_rings"), QStringLiteral("code"), QString())
+              .toString(),
+          QStringLiteral("editor"));
 
     // write() + load() through a real file.
     QTemporaryDir dir;
