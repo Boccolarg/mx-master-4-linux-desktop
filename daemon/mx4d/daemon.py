@@ -299,11 +299,16 @@ class Mx4Daemon:
         if event.kind == KIND_NOTIFICATION and int(event.meta.get("urgency", 1)) >= 2:
             waveform = CRITICAL_WAVEFORM
 
+        # The MX4 has a single, global haptic level (shared with the thumb panel's
+        # own feedback and owned by tools like Familiar). Only touch it when the
+        # user opted in to per-source intensity; otherwise play at their level.
+        intensity = int(cfg.intensity) if self.config.per_source_intensity else None
+
         # Hand off to the device-I/O worker (non-blocking). If the queue is full
         # (a sustained storm) we simply drop this event — the motor is already
         # busy and coalescing is exactly the desired behaviour.
         try:
-            self._io_queue.put_nowait(("play", waveform, int(cfg.intensity)))
+            self._io_queue.put_nowait(("play", waveform, intensity))
         except queue.Full:
             logger.debug("io queue full; dropping %s event", event.kind)
 
@@ -325,7 +330,8 @@ class Mx4Daemon:
                 kind = item[0]
                 if kind == "play":
                     _, waveform, intensity = item
-                    self._apply_level(intensity)
+                    if intensity is not None:
+                        self._apply_level(intensity)
                     self.haptics.play(waveform, force=True)
                 elif kind == "force_play":
                     _, waveform = item

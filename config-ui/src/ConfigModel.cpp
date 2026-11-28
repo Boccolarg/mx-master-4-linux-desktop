@@ -163,6 +163,8 @@ void ConfigModel::load()
     // [ambient]
     m_ambientEnabled = toBool(ini.value(QStringLiteral("ambient/enabled")), true);
     m_quietHours = toBool(ini.value(QStringLiteral("ambient/quiet_hours")), false);
+    m_perSourceIntensity =
+        toBool(ini.value(QStringLiteral("ambient/per_source_intensity")), false);
     m_debounceInterval =
         ini.value(QStringLiteral("ambient/debounce_interval"), 0.12).toDouble();
     // Global haptic level: our own preserved key (daemon ignores unknown keys);
@@ -300,6 +302,8 @@ bool ConfigModel::save()
             boolStr(m_ambientEnabled));
     ini.set(QStringLiteral("ambient"), QStringLiteral("quiet_hours"),
             boolStr(m_quietHours));
+    ini.set(QStringLiteral("ambient"), QStringLiteral("per_source_intensity"),
+            boolStr(m_perSourceIntensity));
     ini.set(QStringLiteral("ambient"), QStringLiteral("debounce_interval"),
             QString::number(m_debounceInterval));
     ini.set(QStringLiteral("ambient"), QStringLiteral("haptic_level"),
@@ -422,6 +426,11 @@ void ConfigModel::setQuietHours(bool v)
 {
     if (m_quietHours == v) return;
     m_quietHours = v; markDirty(); emit changed();
+}
+void ConfigModel::setPerSourceIntensity(bool v)
+{
+    if (m_perSourceIntensity == v) return;
+    m_perSourceIntensity = v; markDirty(); emit changed();
 }
 void ConfigModel::setDebounceInterval(double v)
 {
