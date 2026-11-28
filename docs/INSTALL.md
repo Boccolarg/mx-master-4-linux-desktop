@@ -22,7 +22,7 @@ Plasma 6 and LXQt; the core is DE-agnostic):
 > mid-session, doesn't leave haptics dead until the next login — see the
 > comments in `packaging/autostart/mx4desktop.desktop`. `packaging/install.sh`
 > installs it to `~/.local/bin/mx4d-supervise` and rewrites `Exec=` to absolute
-> paths. **The Arch/Debian/Fedora/Gentoo packaging recipes currently ship the
+> paths. **The Debian packaging recipe currently ships the
 > autostart template as-is without installing `mx4d-supervise` to `/usr/bin`**,
 > so autostart from a distro package currently has no supervisor on `PATH` —
 > use `packaging/install.sh` if you hit this.
@@ -134,109 +134,6 @@ KWin script. It never deletes an autostart entry that is not ours.
 
 ---
 
-## Gentoo
-
-Gentoo is the reference distro for the **OpenRC** path. The package defaults to
-**XDG autostart** (no systemd needed) and gates the systemd user units behind a
-`systemd` USE flag.
-
-### Option A — package install via a local overlay (recommended)
-
-Add the ebuild through a local overlay so Portage tracks the install. The ebuild
-lives in the companion packaging repo / `packaging/gentoo/` (category
-`x11-misc/mx-master-4-desktop`).
-
-1. **Create a local overlay** (once):
-
-   ```bash
-   sudo eselect repository create local           # creates /var/db/repos/local
-   # …or by hand:
-   sudo install -d /var/db/repos/local/{metadata,profiles}
-   echo 'masters = gentoo' | sudo tee /var/db/repos/local/metadata/layout.conf
-   echo 'local'            | sudo tee /var/db/repos/local/profiles/repo_name
-   # register it (if not using eselect repository):
-   sudo install -d /etc/portage/repos.conf
-   printf '[local]\nlocation = /var/db/repos/local\nmasters = gentoo\nauto-sync = no\n' \
-     | sudo tee /etc/portage/repos.conf/local.conf
-   ```
-
-2. **Drop the ebuild in and digest it:**
-
-   ```bash
-   sudo install -d /var/db/repos/local/x11-misc/mx-master-4-desktop
-   sudo cp packaging/gentoo/x11-misc/mx-master-4-desktop/mx-master-4-desktop-*.ebuild \
-           packaging/gentoo/x11-misc/mx-master-4-desktop/metadata.xml \
-           /var/db/repos/local/x11-misc/mx-master-4-desktop/
-   sudo ebuild /var/db/repos/local/x11-misc/mx-master-4-desktop/mx-master-4-desktop-*.ebuild manifest
-   ```
-
-3. **Set USE flags** (OpenRC default needs none; opt into systemd user units if
-   you run systemd):
-
-   ```bash
-   # /etc/portage/package.use/mx-master-4-desktop
-   x11-misc/mx-master-4-desktop -systemd        # OpenRC (default); use +systemd on systemd
-   ```
-
-4. **Emerge:**
-
-   ```bash
-   sudo emerge -av x11-misc/mx-master-4-desktop
-   ```
-
-   This pulls the runtime deps (`dev-python/dbus-python`, `dev-python/pygobject`,
-   `dev-python/python-xlib`, `dev-qt/qtbase[dbus]`, `dev-qt/qtdeclarative`,
-   `kde-plasma/layer-shell-qt`), installs `mx4d` / `mx4-radial` / `mx4-config`
-   into `/usr/bin`, the udev rule into `/usr/lib/udev/rules.d/`, the XDG
-   autostart entry into `/etc/xdg/autostart/` (or the per-user template), and —
-   only with `USE=systemd` — the user units into `/usr/lib/systemd/user/`.
-
-5. **Reload udev** and **autostart on OpenRC:**
-
-   ```bash
-   sudo udevadm control --reload
-   sudo udevadm trigger --subsystem-match=hidraw     # or re-plug the Bolt receiver
-   # OpenRC has no `systemctl --user`. Start it now:
-   mx4d --verbose &
-   # autostart at login is via XDG; the package ships /etc/xdg/autostart/mx4desktop.desktop
-   # (system-wide) — or copy the per-user template to ~/.config/autostart/.
-   ```
-
-> **`systemctl --user` does not exist on OpenRC.** Do not look for it. Autostart
-> is XDG; manual start is `mx4d &`; stop is `pkill -TERM -f 'python.* -m mx4d'`.
-
-### Option B — from source on Gentoo (no ebuild)
-
-Install the deps, then run the source installer (it auto-detects OpenRC and uses
-XDG autostart):
-
-```bash
-sudo emerge -av dev-python/dbus-python dev-python/pygobject dev-python/python-xlib \
-  dev-qt/qtbase dev-qt/qtdeclarative kde-plasma/layer-shell-qt \
-  dev-build/cmake dev-build/ninja kde-frameworks/extra-cmake-modules
-packaging/install.sh --enable-autostart
-```
-
-On LXQt the KWin script is skipped automatically; on Plasma it is installed
-(not enabled).
-
----
-
-## Arch / Manjaro
-
-```bash
-# deps
-sudo pacman -S --needed python python-dbus python-gobject python-xlib \
-  qt6-base qt6-declarative qt6-wayland layer-shell-qt cmake ninja extra-cmake-modules gcc
-# from source:
-packaging/install.sh --enable-autostart
-```
-
-Arch is systemd, so `install.sh` also installs the user units; enable with
-`systemctl --user enable --now mx4desktop.service mx4-overlay.service`.
-(A PKGBUILD installs into `/usr/bin`, `/usr/lib/udev/rules.d`,
-`/usr/lib/systemd/user`, and `/etc/xdg/autostart`.)
-
 ## Debian / Ubuntu
 
 ```bash
@@ -254,21 +151,6 @@ A `.deb` installs into `/usr/bin`, `/lib/udev/rules.d`, `/usr/lib/systemd/user`,
 and `/etc/xdg/autostart` (LayerShellQt dev package name may be
 `liblayershellqtinterface-dev` or `qml6-module-org-kde-layershell` depending on
 release — verify on the target).
-
-## Fedora
-
-```bash
-sudo dnf install python3 python3-dbus python3-gobject python3-xlib \
-  qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt-devel \
-  cmake ninja-build extra-cmake-modules gcc-c++
-packaging/install.sh --enable-autostart
-```
-
-systemd: enable with `systemctl --user enable --now mx4desktop.service mx4-overlay.service`.
-An `.rpm` installs into `/usr/bin`, `/usr/lib/udev/rules.d`,
-`/usr/lib/systemd/user`, and `/etc/xdg/autostart`.
-
----
 
 ## Triggering the ring
 

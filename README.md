@@ -49,7 +49,7 @@ The installer auto-detects the package manager. To manage deps yourself, add `--
 | **Arch / Manjaro** | `sudo pacman -S --needed python python-dbus python-gobject python-xlib cmake ninja extra-cmake-modules gcc qt6-base qt6-declarative layer-shell-qt` |
 | **Debian / Ubuntu** | `sudo apt install python3 python3-dbus python3-gi python3-xlib cmake ninja-build g++ pkg-config qt6-base-dev qt6-declarative-dev` |
 | **Fedora** | `sudo dnf install python3 python3-dbus python3-gobject python3-xlib cmake ninja-build gcc-c++ extra-cmake-modules qt6-qtbase-devel qt6-qtdeclarative-devel layer-shell-qt-devel` |
-| **Gentoo** | use the ebuild in `packaging/gentoo/` (or `./install.sh --no-deps` with the deps installed) |
+| **Others** | install the equivalent packages, then `./install.sh --no-deps` |
 
 Then build + install:
 

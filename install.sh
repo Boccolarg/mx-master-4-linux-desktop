@@ -19,8 +19,8 @@
 # Any other flags are passed through to packaging/install.sh.
 #
 # Package managers: apt (Debian/Ubuntu/Mint/Pop), dnf (Fedora/RHEL), pacman
-# (Arch/Manjaro/EndeavourOS), zypper (openSUSE). Gentoo: prefer the ebuild in
-# packaging/gentoo/. Anything else: install deps from docs/INSTALL.md, --no-deps.
+# (Arch/Manjaro/EndeavourOS), zypper (openSUSE). Anything else (e.g. Gentoo):
+# install the deps from docs/INSTALL.md yourself, then --no-deps.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -93,8 +93,8 @@ case "$PM" in
         PM_INSTALL="$SUDO zypper --non-interactive install --no-recommends"
         ;;
     emerge)
-        say "Gentoo detected — the cleanest install is the ebuild in packaging/gentoo/"
-        say "(see docs/INSTALL.md). Building from your already-installed deps instead."
+        say "Gentoo detected — install the dependencies listed in docs/INSTALL.md;"
+        say "building from your already-installed deps."
         WITH_DEPS=0
         ;;
     *)
