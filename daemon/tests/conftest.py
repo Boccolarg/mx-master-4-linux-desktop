@@ -46,6 +46,9 @@ class FakeDevice:
         self._host_sock.close()
         self._stop = threading.Event()
         self.requests: list[bytes] = []
+        # Test hook: called with each request just before its reply is sent,
+        # e.g. to inject another program's traffic while a request is pending.
+        self.before_reply = None
         self._thread = threading.Thread(target=self._serve, daemon=True)
         self._thread.start()
 
@@ -69,6 +72,8 @@ class FakeDevice:
             self.requests.append(data)
             reply = self._handle(data)
             if reply is not None:
+                if self.before_reply is not None:
+                    self.before_reply(data)
                 try:
                     self._dev_sock.sendall(reply)
                 except OSError:

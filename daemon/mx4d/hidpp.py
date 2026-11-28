@@ -335,9 +335,11 @@ class HidppTransport:
 
         # A HID++ error report (10 .. ff ..) echoes feature index 0xFF rather
         # than our feature, but it DOES carry the offending feature index and
-        # function in bytes 3/4. Route it to the in-flight request only if those
-        # match the pending key, so a late error for an abandoned request cannot
-        # spuriously raise on the next, unrelated call.
+        # function byte (function << 4 | software id) in bytes 3/4. Route it to
+        # the in-flight request only if device, feature, function AND software
+        # id all match: every process on the receiver (e.g. Familiar) sees every
+        # report, so an error for *its* request must not raise in ours, and a
+        # late error for an abandoned request must not hit the next call.
         is_error = (
             report_id == HIDPP_ERROR_REPORT_ID and feature_index == HIDPP_ERROR_FEATURE
         )
@@ -347,8 +349,14 @@ class HidppTransport:
                 if pending is not None and len(report) >= 5:
                     err_feature = report[3]
                     err_function = (report[4] >> 4) & 0x0F
+                    err_swid = report[4] & 0x0F
                     # pending = (device_index, feature_index, function_id, swid)
-                    if err_feature == pending[1] and err_function == pending[2]:
+                    if (
+                        device_index == pending[0]
+                        and err_feature == pending[1]
+                        and err_function == pending[2]
+                        and err_swid == pending[3]
+                    ):
                         self._replies[pending] = report
                         self._reply_cond.notify_all()
                     # else: stale error for an abandoned request — discard.

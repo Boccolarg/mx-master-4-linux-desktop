@@ -226,6 +226,11 @@ class TriggerWatcher:
         self._hold_timer: Optional[threading.Timer] = None
         self._started = False
         self._lock = threading.Lock()
+        # Guards _pressed/_held between the HID reader thread (press/release)
+        # and the hold-timer thread, so each press resolves to exactly one of
+        # tap or hold. Separate from _lock: stop() holds _lock while waiting for
+        # a reply from the reader thread, so sharing it could deadlock.
+        self._state_lock = threading.Lock()
         self._atexit_registered = False
 
     # -- lifecycle -------------------------------------------------------
@@ -392,11 +397,12 @@ class TriggerWatcher:
         if report[1] != self.transport.device_index:
             return
         if report[4] & RECEIVER_LINK_DOWN:
-            if self._pressed:
-                # The release will never arrive; drop the stale press.
-                self._cancel_hold_timer()
-                self._pressed = False
-                self._held = False
+            with self._state_lock:
+                if self._pressed:
+                    # The release will never arrive; drop the stale press.
+                    self._cancel_hold_timer()
+                    self._pressed = False
+                    self._held = False
             return
         threading.Thread(
             target=self._redivert_after_reconnect, name="mx4-redivert", daemon=True
@@ -463,8 +469,9 @@ class TriggerWatcher:
 
     def _on_press(self) -> None:
         """Panel went down: fire on_press and arm the hold timer."""
-        self._pressed = True
-        self._held = False
+        with self._state_lock:
+            self._pressed = True
+            self._held = False
         logger.debug("Actions Ring pressed")
         if self.on_press is not None:
             self.on_press(self.cid)
@@ -472,10 +479,11 @@ class TriggerWatcher:
 
     def _on_release(self) -> None:
         """Panel came up: a press shorter than the hold threshold is a tap."""
-        self._pressed = False
-        self._cancel_hold_timer()
-        was_hold = self._held
-        self._held = False
+        with self._state_lock:
+            self._pressed = False
+            self._cancel_hold_timer()
+            was_hold = self._held
+            self._held = False
         logger.debug("Actions Ring released (was_hold=%s)", was_hold)
         # A tap fires only if the press never crossed the hold threshold.
         if not was_hold and self.on_tap is not None:
@@ -504,12 +512,15 @@ class TriggerWatcher:
         """Hold threshold reached (runs on the Timer thread).
 
         Fires only if the panel is still down and we have not already reported a
-        hold for this press — a release cancels the timer, but this guards the
-        race where the timer fires just as the release arrives.
+        hold for this press. The check-and-set is atomic with _on_release (both
+        under _state_lock): if the timer wins, the release sees was_hold and
+        skips the tap; if the release wins, the timer sees the panel up and
+        skips the hold. A press can never produce both.
         """
-        if not self._pressed or self._held:
-            return
-        self._held = True
+        with self._state_lock:
+            if not self._pressed or self._held:
+                return
+            self._held = True
         logger.debug("Actions Ring held (CID 0x%04X)", self.cid)
         if self.on_hold is not None:
             self.on_hold(self.cid)

@@ -93,6 +93,28 @@ def test_stale_error_does_not_misroute(transport, fake_device):
     assert transport.get_feature(0x19B0) == 0x0B
 
 
+def test_other_programs_error_is_not_ours(transport, fake_device):
+    # Every process on the receiver sees every report. While our get-level
+    # request (haptic feature 0x0B, function 1) is in flight, another program
+    # (software id 0x5, Familiar's range) gets an error for the SAME feature and
+    # function. It must not be raised in our call: only an error carrying OUR
+    # software id and device index belongs to us.
+    dev = fake_device.device_index
+
+    def inject_foreign_errors(request: bytes) -> None:
+        if request[2] == 0x0B and (request[3] >> 4) == 0x1:
+            for foreign in (
+                [0x10, dev, 0xFF, 0x0B, func_byte(0x1, 0x5), 0x02],  # other swid
+                [0x10, dev + 1, 0xFF, 0x0B, func_byte(0x1), 0x02],  # other device
+            ):
+                fake_device.send_notification(bytes(foreign + [0] * 14))
+            time.sleep(0.05)  # let the reader see them before our real reply
+
+    fake_device.before_reply = inject_foreign_errors
+    reply = transport.call(0x0B, 0x1)
+    assert reply[5] == fake_device.HAPTIC_LEVEL
+
+
 def test_notification_dispatch(transport, fake_device):
     seen: list[bytes] = []
     event = threading.Event()
