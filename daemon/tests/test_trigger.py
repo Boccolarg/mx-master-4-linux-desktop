@@ -251,3 +251,65 @@ def test_raw_xy_does_not_disturb_button_routing(transport, fake_device):
     assert taps == [ACTIONS_RING_CID]
     assert moves == []  # no rawXY events were sent
     watcher.stop()
+
+
+def _foreign_set_reply(device_index: int, cid: int, flags: int, swid: int = 5) -> bytes:
+    """Another program's setCidReporting reply, as every process sees it."""
+    head = [0x11, device_index, 0x0D, (0x3 << 4) | swid, cid >> 8, cid & 0xFF, flags]
+    return bytes(head).ljust(20, b"\x00")
+
+
+def test_takes_panel_back_when_another_program_releases_it(
+    transport, fake_device, monkeypatch
+):
+    import mx4d.trigger as trig
+
+    monkeypatch.setattr(trig, "RECLAIM_DELAY", 0.01)
+    watcher = TriggerWatcher(transport, 0x0D)
+    assert watcher.start() is True
+
+    def divert_writes() -> int:
+        return sum(
+            1
+            for r in fake_device.requests
+            if r[2] == 0x0D and (r[3] >> 4) == 0x3 and r[6] == 0x33
+        )
+
+    assert divert_writes() == 1
+    idx = fake_device.device_index
+    # Not a release of OUR divert: another CID, another device, a divert.
+    fake_device.send_notification(_foreign_set_reply(idx, 0x00C3, 0x22))
+    fake_device.send_notification(_foreign_set_reply(idx + 1, ACTIONS_RING_CID, 0x22))
+    fake_device.send_notification(_foreign_set_reply(idx, ACTIONS_RING_CID, 0x33))
+    time.sleep(0.15)
+    assert divert_writes() == 1
+    # Familiar resets our panel when it starts: we capture it again.
+    fake_device.send_notification(_foreign_set_reply(idx, ACTIONS_RING_CID, 0x22))
+    time.sleep(0.2)
+    assert divert_writes() == 2
+    watcher.stop()
+    # Once stopped, a release is none of our business.
+    fake_device.send_notification(_foreign_set_reply(idx, ACTIONS_RING_CID, 0x22))
+    time.sleep(0.15)
+    assert divert_writes() == 2
+
+
+def test_take_back_is_rate_limited(transport, fake_device, monkeypatch):
+    import mx4d.trigger as trig
+
+    monkeypatch.setattr(trig, "RECLAIM_DELAY", 0.01)
+    monkeypatch.setattr(trig, "RECLAIM_LIMIT", 2)
+    watcher = TriggerWatcher(transport, 0x0D)
+    assert watcher.start() is True
+    idx = fake_device.device_index
+    for _ in range(4):
+        fake_device.send_notification(_foreign_set_reply(idx, ACTIONS_RING_CID, 0x22))
+        time.sleep(0.15)
+    diverts = sum(
+        1
+        for r in fake_device.requests
+        if r[2] == 0x0D and (r[3] >> 4) == 0x3 and r[6] == 0x33
+    )
+    # The initial capture plus at most RECLAIM_LIMIT take-backs.
+    assert diverts == 1 + 2
+    watcher.stop()
