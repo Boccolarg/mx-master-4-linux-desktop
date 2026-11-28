@@ -92,9 +92,12 @@ REDIVERT_ATTEMPTS = 4
 # divert: Familiar, for one, resets every diversion it finds when it starts. We
 # take the panel back after a short pause (letting that program finish its
 # start-up pass), but at most RECLAIM_LIMIT times per RECLAIM_WINDOW seconds,
-# so two tools that both insist on the panel can never loop.
+# so two tools that both insist on the panel can only trade it slowly. One
+# Familiar start releases it about three times (it makes several passes), so
+# the limit leaves room for a few restarts a minute. Past the limit we try once
+# more when the window frees up, so the panel never stays native for good.
 RECLAIM_DELAY = 0.5
-RECLAIM_LIMIT = 5
+RECLAIM_LIMIT = 10
 RECLAIM_WINDOW = 60.0
 
 # setCidReporting flag bits (flags byte 1). Each value bit is followed by its
@@ -446,12 +449,20 @@ class TriggerWatcher:
             if len(self._reclaim_times) >= RECLAIM_LIMIT:
                 if not self._reclaim_gave_up:
                     self._reclaim_gave_up = True
+                    wait = max(0.0, self._reclaim_times[0] + RECLAIM_WINDOW - now)
                     logger.warning(
-                        "another program keeps releasing CID 0x%04X; leaving it "
-                        "alone for now (set trigger.divert_panel = false if that "
+                        "another program keeps releasing CID 0x%04X; trying again "
+                        "in %.0f s (set trigger.divert_panel = false if that "
                         "program should own the panel)",
                         self.cid,
+                        wait,
                     )
+                    threading.Thread(
+                        target=self._retry_after_limit,
+                        args=(wait,),
+                        name="mx4-reclaim-retry",
+                        daemon=True,
+                    ).start()
                 return
             self._reclaim_gave_up = False
             self._reclaim_times.append(now)
@@ -471,6 +482,22 @@ class TriggerWatcher:
         finally:
             with self._state_lock:
                 self._reclaim_pending = False
+
+    def _retry_after_limit(self, wait: float) -> None:
+        """Take the panel back once the rate-limit window has room again.
+
+        Without this, hitting the limit would leave the panel native until some
+        later release happened to arrive. Re-diverting a panel we already hold
+        is harmless.
+        """
+        time.sleep(wait)
+        with self._state_lock:
+            self._reclaim_gave_up = False
+            if self._reclaim_pending:
+                return  # a take-back is already on its way
+            self._reclaim_times.append(time.monotonic())
+            self._reclaim_pending = True
+        self._reclaim()
 
     # -- notification handling ------------------------------------------
     def _on_notification(self, report: bytes) -> None:
