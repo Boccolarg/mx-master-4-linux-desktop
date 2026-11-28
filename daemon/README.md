@@ -172,7 +172,6 @@ divert_panel = auto       ; capture (divert) the Actions Ring panel:
 waveform = HAPPY_ALERT    ; buzz played when the ring opens
 hold_threshold = 0.4      ; seconds; a press held longer counts as a "hold"
 tap_menu =                ; menu id a tap opens   (empty = the default menu)
-hold_menu =               ; menu id a hold opens  (empty = the default menu)
 flick = true              ; enable thumb-slide (flick-to-pick + media seek-scrub);
                           ; uses the raw-XY reporting enabled with the capture
 flick_start = 260         ; raw-sensor displacement a press must accumulate

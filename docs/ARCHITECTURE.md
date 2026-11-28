@@ -235,8 +235,8 @@ sequenceDiagram
 1. **Panel tap / hold (primary).** Once the Actions Ring panel (`0x1B04`, CID
    `0x01A0`) is diverted, the daemon distinguishes a **tap** from a
    **press-and-hold** (threshold `[trigger] hold_threshold`); each summons a
-   configurable menu (`tap_menu` / `hold_menu`, both the default ring by
-   default). The daemon owns the divert itself — see §7.
+   configurable menu (`tap_menu`, the default ring by default); a hold
+   opens the media panel. The daemon owns the divert itself — see §7.
 2. **`mx4-show`** — a tiny `dbus-send` wrapper (`packaging/bin/mx4-show`) calling
    `Daemon.ShowMenu`; bind it to any keyboard/mouse shortcut.
 3. **D-Bus `ShowMenu(menuId)`** — the programmatic entry the others use, and the
