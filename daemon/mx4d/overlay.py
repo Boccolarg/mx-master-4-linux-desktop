@@ -112,6 +112,22 @@ class OverlayController:
         # pending wait at shutdown instead of letting it fire on a torn-down bus.
         self._wait_source = 0
 
+        # Who owns the overlay's bus name, kept current by NameOwnerChanged
+        # (watch_name_owner) instead of a synchronous NameHasOwner round trip
+        # on every call: during a flick that was ~40 blocking calls a second
+        # on the mainloop. None = not known yet (or the bus can't watch), in
+        # which case _overlay_running() falls back to the synchronous check.
+        self._owner: Optional[str] = None
+        # One proxy for the overlay object, built WITHOUT introspection and
+        # reused until the owner changes or a call through it fails.
+        self._iface = None
+        watch = getattr(bus, "watch_name_owner", None) if bus is not None else None
+        if watch is not None:
+            try:
+                watch(OVERLAY_BUS_NAME, self._on_owner_changed)
+            except Exception:  # noqa: BLE001 - fall back to synchronous checks
+                logger.debug("could not watch the overlay bus name", exc_info=True)
+
     # -- public API ------------------------------------------------------
     def show_menu(self, menu_id: Optional[str] = None) -> bool:
         """Ensure the overlay is up and show ``menu_id`` (async; never blocks).
@@ -204,10 +220,9 @@ class OverlayController:
         if self._bus is None or not self._overlay_running():
             return
         try:
-            obj = self._bus.get_object(OVERLAY_BUS_NAME, OVERLAY_OBJECT_PATH)
-            iface = self._proxy_iface(obj)
-            iface.Hide(ignore_reply=True)
+            self._overlay_iface().Hide(ignore_reply=True)
         except Exception:  # noqa: BLE001 - overlay control is best-effort
+            self._iface = None
             logger.debug("overlay Hide() failed", exc_info=True)
 
     def _handle_dismissed(self, *_args) -> None:
@@ -254,13 +269,40 @@ class OverlayController:
                 pass
 
     # -- internals -------------------------------------------------------
+    def _on_owner_changed(self, owner: str) -> None:
+        """NameOwnerChanged for the overlay's name ('' = nobody owns it)."""
+        if owner != self._owner:
+            self._iface = None  # a new (or no) process: rebuild the proxy
+        self._owner = owner
+
     def _overlay_running(self) -> bool:
-        """Cheap, non-blocking check: does anyone own the overlay bus name?"""
+        """Does anyone own the overlay bus name?
+
+        Answered from the tracked owner (no bus traffic) once known; only
+        before the first NameOwnerChanged update, or on a bus without
+        watch_name_owner, does it ask the bus synchronously.
+        """
+        if self._owner is not None:
+            return bool(self._owner)
         try:
             return bool(self._bus.name_has_owner(OVERLAY_BUS_NAME))
         except Exception:  # noqa: BLE001
             logger.debug("name_has_owner check failed", exc_info=True)
             return False
+
+    def _overlay_iface(self):
+        """The cached overlay interface proxy, built on first use."""
+        if self._iface is None:
+            try:
+                # introspect=False: calls go out at once instead of waiting
+                # for an Introspect round trip on every new proxy.
+                obj = self._bus.get_object(
+                    OVERLAY_BUS_NAME, OVERLAY_OBJECT_PATH, introspect=False
+                )
+            except TypeError:  # a bus without the introspect keyword
+                obj = self._bus.get_object(OVERLAY_BUS_NAME, OVERLAY_OBJECT_PATH)
+            self._iface = self._proxy_iface(obj)
+        return self._iface
 
     def _resolve_command(self) -> Optional[list[str]]:
         """Resolve the configured overlay command to an argv list, or None.
@@ -376,33 +418,33 @@ class OverlayController:
     def _call_show(self, menu_id: str) -> None:
         """Call ``Overlay.Show(menu_id)`` async (fire-and-forget, never blocks)."""
         try:
-            obj = self._bus.get_object(OVERLAY_BUS_NAME, OVERLAY_OBJECT_PATH)
-            iface = self._proxy_iface(obj)
+            iface = self._overlay_iface()
             # ignore_reply=True => async, the mainloop is never blocked on the
             # overlay drawing its surface.
             iface.Show(menu_id, ignore_reply=True)
             logger.info("overlay Show(%s) dispatched", menu_id)
         except Exception:  # noqa: BLE001 - overlay control is best-effort
+            self._iface = None
             logger.exception("overlay Show(%s) failed", menu_id)
 
     def _call_show_media(self) -> None:
         """Call ``Overlay.ShowMedia()`` async (fire-and-forget, never blocks)."""
         try:
-            obj = self._bus.get_object(OVERLAY_BUS_NAME, OVERLAY_OBJECT_PATH)
-            iface = self._proxy_iface(obj)
+            iface = self._overlay_iface()
             iface.ShowMedia(ignore_reply=True)
             logger.info("overlay ShowMedia() dispatched")
         except Exception:  # noqa: BLE001 - overlay control is best-effort
+            self._iface = None
             logger.exception("overlay ShowMedia() failed")
 
     def _call_show_flick(self, menu_id: str) -> None:
         """Call ``Overlay.ShowFlickRing(menu_id)`` async (fire-and-forget)."""
         try:
-            obj = self._bus.get_object(OVERLAY_BUS_NAME, OVERLAY_OBJECT_PATH)
-            iface = self._proxy_iface(obj)
+            iface = self._overlay_iface()
             iface.ShowFlickRing(menu_id, ignore_reply=True)
             logger.info("overlay ShowFlickRing(%s) dispatched", menu_id)
         except Exception:  # noqa: BLE001 - overlay control is best-effort
+            self._iface = None
             logger.exception("overlay ShowFlickRing(%s) failed", menu_id)
 
     def _call_method(self, name: str, *args: object) -> None:
@@ -416,10 +458,10 @@ class OverlayController:
         if self._bus is None or not self._overlay_running():
             return
         try:
-            obj = self._bus.get_object(OVERLAY_BUS_NAME, OVERLAY_OBJECT_PATH)
-            iface = self._proxy_iface(obj)
+            iface = self._overlay_iface()
             getattr(iface, name)(*args, ignore_reply=True)
         except Exception:  # noqa: BLE001 - overlay control is best-effort
+            self._iface = None
             logger.debug("overlay %s%r failed", name, args, exc_info=True)
 
     @staticmethod

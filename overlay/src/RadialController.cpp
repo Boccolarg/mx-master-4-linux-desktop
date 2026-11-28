@@ -8,7 +8,7 @@
 #include <QVariantMap>
 #include <QtMath>
 
-Q_LOGGING_CATEGORY(lcRadial, "mx4.radial")
+Q_LOGGING_CATEGORY(lcRadial, "mx4.radial", QtInfoMsg)
 
 namespace mx4 {
 

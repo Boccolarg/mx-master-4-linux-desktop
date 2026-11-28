@@ -11,7 +11,7 @@
 #include <QLoggingCategory>
 #include <QTimer>
 
-Q_LOGGING_CATEGORY(lcMpris, "mx4.mpris")
+Q_LOGGING_CATEGORY(lcMpris, "mx4.mpris", QtInfoMsg)
 
 namespace mx4 {
 

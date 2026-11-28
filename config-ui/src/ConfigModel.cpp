@@ -11,7 +11,7 @@
 #include <QStandardPaths>
 #include <QTextStream>
 
-Q_LOGGING_CATEGORY(lcConfig, "mx4.config")
+Q_LOGGING_CATEGORY(lcConfig, "mx4.config", QtInfoMsg)
 
 namespace mx4 {
 

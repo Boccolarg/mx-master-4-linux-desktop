@@ -22,7 +22,7 @@
 #include "RadialController.h"
 #include "RawIni.h"
 
-Q_LOGGING_CATEGORY(lcMain, "mx4.main")
+Q_LOGGING_CATEGORY(lcMain, "mx4.main", QtInfoMsg)
 
 using namespace mx4;
 

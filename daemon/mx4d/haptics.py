@@ -252,5 +252,7 @@ class HapticEngine:
         except OSError as exc:
             logger.error("failed to write haptic packet: %s", exc)
             return False
-        logger.info("played haptic %s", name)
+        # Debug, not info: hover ticks and ambient events would flood
+        # the journal (run with --verbose to see them).
+        logger.debug("played haptic %s", name)
         return True

@@ -11,7 +11,7 @@
 #include <LayerShellQt/Window>
 #endif
 
-Q_LOGGING_CATEGORY(lcPlatform, "mx4.platform")
+Q_LOGGING_CATEGORY(lcPlatform, "mx4.platform", QtInfoMsg)
 
 namespace mx4 {
 

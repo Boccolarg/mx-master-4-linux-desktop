@@ -2,7 +2,7 @@
 
 #include <QLoggingCategory>
 
-Q_LOGGING_CATEGORY(lcService, "mx4.service")
+Q_LOGGING_CATEGORY(lcService, "mx4.service", QtInfoMsg)
 
 namespace mx4 {
 

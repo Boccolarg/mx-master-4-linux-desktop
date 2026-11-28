@@ -106,3 +106,46 @@ def test_hide_calls_overlay_when_running(monkeypatch):
 def test_stop_without_launched_process_is_safe():
     c = OverlayController(object(), overlay_command="mx4-radial")
     c.stop()  # no process was launched -> no-op, must not raise
+
+
+class WatchingBus:
+    """A bus with watch_name_owner: presence must come from it, not a sync call."""
+
+    def __init__(self):
+        self.owner_callback = None
+        self.get_object_calls = []
+
+    def watch_name_owner(self, name, callback):
+        assert name == overlaymod.OVERLAY_BUS_NAME
+        self.owner_callback = callback
+
+    def name_has_owner(self, name):  # must not be needed once the owner is known
+        raise AssertionError("synchronous NameHasOwner while the owner is tracked")
+
+    def get_object(self, bus_name, object_path, introspect=True):
+        self.get_object_calls.append(introspect)
+        return object()
+
+
+def test_presence_comes_from_name_owner_changes(monkeypatch):
+    bus = WatchingBus()
+    c = _controller(bus, FakeIface(), monkeypatch)
+    bus.owner_callback("")  # nobody owns the overlay name
+    assert c._overlay_running() is False
+    bus.owner_callback(":1.42")  # the overlay registered
+    assert c._overlay_running() is True
+
+
+def test_proxy_is_cached_and_built_without_introspection(monkeypatch):
+    bus = WatchingBus()
+    iface = FakeIface()
+    c = _controller(bus, iface, monkeypatch)
+    bus.owner_callback(":1.42")
+    for _ in range(5):  # e.g. a burst of flick updates
+        c.show_menu("default")
+    assert iface.shows == ["default"] * 5
+    assert bus.get_object_calls == [False]  # one proxy, no Introspect
+
+    bus.owner_callback(":1.99")  # the overlay restarted: new proxy
+    c.show_menu("default")
+    assert bus.get_object_calls == [False, False]
