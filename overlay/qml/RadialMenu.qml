@@ -92,6 +92,13 @@ Rectangle {
         opacity: root.openProgress
         scale: 0.85 + 0.15 * root.openProgress
         transformOrigin: Item.Center
+        // Draw the ring through one multisampled layer. Qt Quick Shapes fill
+        // each wedge as triangles; without multisampling, pixels along their
+        // shared edges can be missed and show the background as dark specks,
+        // and the outlines are jagged.
+        layer.enabled: true
+        layer.samples: 4
+        layer.smooth: true
 
         // --- segments -----------------------------------------------------
         Repeater {

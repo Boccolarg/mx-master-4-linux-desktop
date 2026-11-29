@@ -1,7 +1,6 @@
 import QtQuick
-import QtQuick.Shapes
 
-// One ring segment: a filled annular wedge (Shape + PathAngleArc) plus an
+// One ring segment: a filled annular wedge (painted on a Canvas) plus an
 // icon and label positioned at its angular center. Highlight is animated.
 Item {
     id: seg
@@ -32,56 +31,59 @@ Item {
     readonly property real midRad: midDeg * Math.PI / 180.0
     readonly property real labelRadius: (innerRadius + outerRadius) / 2
 
-    Shape {
+    // The wedge, painted with QPainter (a Canvas), not Qt Quick Shapes: Shapes
+    // cut a filled path into triangles, and on some GPUs pixels along their
+    // shared edges are missed, showing the background as specks in every
+    // wedge. A painted path has no such seams and is antialiased.
+    Canvas {
+        id: wedge
         anchors.fill: parent
-        asynchronous: false
-        // preferredRendererType (Qt >= 6.6) dropped: Qt 6.4 (Ubuntu 24.04 / Mint 22)
-        // rejects the unknown property and the whole Segment type fails to load.
-        // GeometryRenderer is the default renderer anyway.
+        antialiasing: true
 
-        ShapePath {
-            id: wedge
-            fillColor: seg.highlighted ? seg.hiColor : seg.baseColor
-            strokeColor: Qt.rgba(1, 1, 1, seg.highlighted ? 0.85 : 0.18 * seg.fillAlpha)
-            strokeWidth: seg.highlighted ? 2.5 : 1.0
-            capStyle: ShapePath.RoundCap
-            joinStyle: ShapePath.RoundJoin
+        property color fill: seg.highlighted ? seg.hiColor : seg.baseColor
+        property color edge: Qt.rgba(1, 1, 1, seg.highlighted ? 0.85 : 0.18 * seg.fillAlpha)
+        property real edgeWidth: seg.highlighted ? 2.5 : 1.0
+        Behavior on fill { ColorAnimation { duration: 120 } }
+        Behavior on edgeWidth { NumberAnimation { duration: 120 } }
 
-            // Outer arc start point.
-            startX: seg.centerX + seg.outerRadius * Math.cos(seg.startAngle * Math.PI / 180)
-            startY: seg.centerY + seg.outerRadius * Math.sin(seg.startAngle * Math.PI / 180)
+        // Repaint whenever the look or the geometry changes.
+        onFillChanged: requestPaint()
+        onEdgeChanged: requestPaint()
+        onEdgeWidthChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        Connections {
+            target: seg
+            function onStartAngleChanged() { wedge.requestPaint(); }
+            function onSweepChanged() { wedge.requestPaint(); }
+            function onInnerRadiusChanged() { wedge.requestPaint(); }
+            function onOuterRadiusChanged() { wedge.requestPaint(); }
+            function onCenterXChanged() { wedge.requestPaint(); }
+            function onCenterYChanged() { wedge.requestPaint(); }
+        }
 
-            // Outer arc sweep.
-            PathAngleArc {
-                centerX: seg.centerX
-                centerY: seg.centerY
-                radiusX: seg.outerRadius
-                radiusY: seg.outerRadius
-                startAngle: seg.startAngle
-                sweepAngle: seg.sweep
-            }
-            // Line in to the inner radius at the end angle.
-            PathLine {
-                x: seg.centerX + seg.innerRadius * Math.cos((seg.startAngle + seg.sweep) * Math.PI / 180)
-                y: seg.centerY + seg.innerRadius * Math.sin((seg.startAngle + seg.sweep) * Math.PI / 180)
-            }
-            // Inner arc back the other way.
-            PathAngleArc {
-                centerX: seg.centerX
-                centerY: seg.centerY
-                radiusX: seg.innerRadius
-                radiusY: seg.innerRadius
-                startAngle: seg.startAngle + seg.sweep
-                sweepAngle: -seg.sweep
-            }
-            // Close back to the start.
-            PathLine {
-                x: seg.centerX + seg.outerRadius * Math.cos(seg.startAngle * Math.PI / 180)
-                y: seg.centerY + seg.outerRadius * Math.sin(seg.startAngle * Math.PI / 180)
-            }
+        // A colour as CSS rgba(), which keeps its alpha.
+        function css(c) {
+            return "rgba(" + Math.round(c.r * 255) + "," + Math.round(c.g * 255) + ","
+                   + Math.round(c.b * 255) + "," + c.a + ")";
+        }
 
-            Behavior on fillColor { ColorAnimation { duration: 120 } }
-            Behavior on strokeWidth { NumberAnimation { duration: 120 } }
+        onPaint: {
+            const ctx = getContext("2d");
+            ctx.reset();
+            // Angles in radians, 0 = 3 o'clock, clockwise (screen y points down).
+            const a0 = seg.startAngle * Math.PI / 180;
+            const a1 = (seg.startAngle + seg.sweep) * Math.PI / 180;
+            ctx.beginPath();
+            ctx.arc(seg.centerX, seg.centerY, seg.outerRadius, a0, a1, false);
+            ctx.arc(seg.centerX, seg.centerY, seg.innerRadius, a1, a0, true);
+            ctx.closePath();
+            ctx.fillStyle = css(fill);
+            ctx.fill();
+            ctx.lineWidth = edgeWidth;
+            ctx.lineJoin = "round";
+            ctx.strokeStyle = css(edge);
+            ctx.stroke();
         }
     }
 
