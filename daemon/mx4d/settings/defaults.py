@@ -1,7 +1,7 @@
 """The built-in rings, for a config that has none yet.
 
-Mirrors ``builtinRing()``, ``mediaRing()``, ``screenshotRing()`` and
-``windowRing()`` in
+Mirrors ``builtinRing()``, ``mediaRing()``, ``screenshotRing()``,
+``windowRing()``, ``powerRing()`` and ``workspaceRing()`` in
 common/DesktopDefaults.h, which
 the overlay shows until a ring is configured; keep the two in step. The main
 ring's center comes from mx4d.config.detect_task_manager, which the daemon
@@ -26,13 +26,17 @@ from .model import (
     DEFAULT_RING,
     MEDIA_RING,
     MEDIA_STYLE,
+    POWER_RING,
     SCREENSHOT_RING,
     WINDOW_RING,
+    WORKSPACE_RING,
     Ring,
     Slot,
     media_command,
+    power_command,
     screenshot_command,
     window_command,
+    workspace_command,
 )
 
 Has = Callable[[str], bool]
@@ -94,33 +98,6 @@ def app_launcher(desktop: str, has: Has) -> list[str]:
     return _first(has, candidates, terminal(desktop, has))
 
 
-def next_desktop(desktop: str, has: Has) -> list[str]:
-    candidates = []
-    if desktop == DESKTOP_CINNAMON:
-        candidates.append(
-            [
-                "dbus-send",
-                "--session",
-                "--type=method_call",
-                "--dest=org.Cinnamon",
-                "/org/Cinnamon",
-                "org.Cinnamon.switchWorkspaceRight",
-            ]
-        )
-    kwin = ["org.kde.KWin", "/KWin", "nextDesktop"]
-    if desktop == DESKTOP_PLASMA:
-        candidates += [["qdbus6"] + kwin, ["qdbus"] + kwin]
-    candidates.append(["xdotool", "set_desktop", "--relative", "1"])
-    return _first(has, candidates, ["qdbus6"] + kwin)
-
-
-def lock_screen(desktop: str, has: Has) -> list[str]:
-    candidates = []
-    if desktop == DESKTOP_CINNAMON:
-        candidates.append(["cinnamon-screensaver-command", "--lock"])
-    return _first(has, candidates, ["loginctl", "lock-session"])
-
-
 def builtin_ring(
     desktop: Optional[str] = None,
     has: Optional[Has] = None,
@@ -131,7 +108,6 @@ def builtin_ring(
     has = has or (lambda name: shutil.which(name) is not None)
     has_icon = has_icon or (lambda name: True)
     cmd = lambda argv: " ".join(shlex.quote(a) for a in argv)  # noqa: E731
-    cinnamon = desktop == DESKTOP_CINNAMON
     return Ring(
         id=DEFAULT_RING,
         center=Slot(
@@ -156,12 +132,19 @@ def builtin_ring(
                 cmd(app_launcher(desktop, has)),
             ),
             Slot(
-                "switchdesktop",
-                "Next Workspace" if cinnamon else "Next Desktop",
+                "workspaces",
+                "Workspaces",
                 _first_icon(
-                    has_icon, ["virtual-desktops", "workspace-switcher", "user-desktop"]
+                    has_icon,
+                    [
+                        "preferences-desktop-workspaces",
+                        "virtual-desktops",
+                        "workspace-switcher",
+                        "user-desktop",
+                    ],
                 ),
-                cmd(next_desktop(desktop, has)),
+                "",
+                WORKSPACE_RING,
             ),
             Slot(
                 "media",
@@ -195,10 +178,11 @@ def builtin_ring(
                 WINDOW_RING,
             ),
             Slot(
-                "lock",
-                "Lock Screen",
-                "system-lock-screen",
-                cmd(lock_screen(desktop, has)),
+                "power",
+                "Power",
+                _first_icon(has_icon, ["system-shutdown", "system-log-out"]),
+                "",
+                POWER_RING,
             ),
             Slot(
                 "terminal",
@@ -307,12 +291,81 @@ def window_ring(has_icon: Optional[Has] = None) -> Ring:
     )
 
 
+def power_ring() -> Ring:
+    """The built-in Power ring (until ``[radial:power]`` exists).
+
+    Lock on top, the ways to pause on the right (Screen off, Suspend), the ways
+    to end the session on the left (Log out, Restart), Shut down at the
+    bottom; those three ask first. The center locks when the ring opens on its
+    own; as a sub-ring it goes back.
+    """
+
+    def slot(slot_id: str, label: str, icon: str, action: str) -> Slot:
+        return Slot(slot_id, label, icon, power_command(action))
+
+    return Ring(
+        id=POWER_RING,
+        center=slot("lock", "Lock", "system-lock-screen", "lock"),
+        slots=[
+            slot("lock", "Lock", "system-lock-screen", "lock"),
+            slot("screenoff", "Screen off", "video-display", "screen-off"),
+            slot("suspend", "Suspend", "system-suspend", "suspend"),
+            slot("shutdown", "Shut down", "system-shutdown", "shutdown"),
+            slot("reboot", "Restart", "system-reboot", "reboot"),
+            slot("logout", "Log out", "system-log-out", "logout"),
+        ],
+    )
+
+
+def workspace_ring(has_icon: Optional[Has] = None) -> Ring:
+    """The built-in Workspaces ring (until ``[radial:workspaces]`` exists).
+
+    The overview on top, the workspace to each side, taking the window along
+    on the upper diagonals, the windows of this workspace at the bottom, then a
+    new workspace and the desktop. The center shows the overview when the ring
+    opens on its own; as a sub-ring it goes back.
+    """
+    has_icon = has_icon or (lambda name: True)
+
+    def slot(slot_id: str, label: str, icon: str, action: str) -> Slot:
+        return Slot(slot_id, label, icon, workspace_command(action))
+
+    return Ring(
+        id=WORKSPACE_RING,
+        center=slot("overview", "Overview", "view-grid", "overview"),
+        slots=[
+            slot("overview", "Overview", "view-grid", "overview"),
+            slot("moveright", "Move right", "window-next", "move-right"),
+            slot("right", "Right", "go-next", "right"),
+            slot("new", "New", "list-add", "new"),
+            slot("windows", "Windows", "view-multiple-objects", "windows"),
+            slot(
+                "desktop",
+                "Desktop",
+                # A flat monitor: Papirus' user-desktop is a coloured folder.
+                _first_icon(
+                    has_icon,
+                    ["computer-symbolic", "user-desktop-symbolic", "user-desktop"],
+                ),
+                "desktop",
+            ),
+            slot("left", "Left", "go-previous", "left"),
+            slot("moveleft", "Move left", "window-previous", "move-left"),
+        ],
+    )
+
+
 def builtin_sub_ring(ring_id: str, has_icon: Optional[Has] = None) -> Optional[Ring]:
-    """The built-in ring with this id (media, screenshot, window), else None."""
+    """The built-in ring with this id (media, screenshot, window, power,
+    workspaces), else None."""
     if ring_id == MEDIA_RING:
         return media_ring(has_icon)
     if ring_id == SCREENSHOT_RING:
         return screenshot_ring()
     if ring_id == WINDOW_RING:
         return window_ring(has_icon)
+    if ring_id == POWER_RING:
+        return power_ring()
+    if ring_id == WORKSPACE_RING:
+        return workspace_ring(has_icon)
     return None

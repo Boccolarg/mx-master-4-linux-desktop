@@ -26,6 +26,10 @@ Gentoo were dropped from this fork because nobody could build or test them.
   - `mx4-window` — window actions on the window under the ring: the desktop's own
     shortcuts (Cinnamon/GNOME settings via `gsettings` + `xdotool`, KWin over D-Bus), else
     EWMH through `wmctrl` and `xdotool`.
+  - `mx4-power` — lock, screen off, suspend, and log out / restart / shut down through the
+    desktop's own confirmation dialog (`zenity` elsewhere; never without asking).
+  - `mx4-workspace` — switch workspaces, move a window along, overview, Scale, new
+    workspace, show desktop (Cinnamon D-Bus and shortcuts, KWin, else EWMH).
   - `mx4-keys` — sends a keyboard shortcut to the app under the ring, for per-app rings
     (needs `xdotool` and `xprop`).
 
@@ -81,7 +85,8 @@ Package names were cross-checked against the live Debian package database.
 - **Recommends:** `wireplumber | pulseaudio-utils` (`wpctl` or `pactl`, for the media
   ring's volume gauge and the `mx4-media` volume actions); `gnome-screenshot |
   kde-spectacle | xfce4-screenshooter`, `libnotify-bin` and `xdg-user-dirs` (`mx4-screenshot`);
-  `wmctrl` (`mx4-window` actions the desktop has no shortcut for); `xdotool` and `x11-utils`
+  `wmctrl` (`mx4-window` actions the desktop has no shortcut for); `zenity` (`mx4-power`'s
+  confirmation where the desktop has no dialog of its own); `xdotool` and `x11-utils`
   (`mx4-keys` shortcut slots and the Cinnamon menu slot of the built-in ring).
 
 ### What was fixed

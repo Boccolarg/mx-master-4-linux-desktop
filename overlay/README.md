@@ -127,11 +127,11 @@ The built-in ring (shown until you configure one) is desktop-aware too, from
 | Slot | Cinnamon | Plasma | Elsewhere |
 |---|---|---|---|
 | Applications | menu (Super, via `xdotool`) | `krunner` | `rofi`, `ulauncher`, … |
-| Next desktop | `org.Cinnamon.switchWorkspaceRight` | KWin `nextDesktop` | `xdotool set_desktop --relative 1` |
+| Workspaces | opens the Workspaces ring (`mx4-workspace`) | same | same |
 | Media | opens the Media controls ring | same | same |
 | Screenshot | opens the Screenshot ring (`mx4-screenshot`) | same | same |
 | Window | opens the Window ring (`mx4-window`) | same | same |
-| Lock Screen | `cinnamon-screensaver-command --lock` | `loginctl lock-session` | `loginctl lock-session` |
+| Power | opens the Power ring (`mx4-power`) | same | same |
 | Terminal | `x-terminal-emulator` | `x-terminal-emulator`, `konsole` | `x-terminal-emulator`, … |
 
 Each is the first one installed, falling back down the list (`xterm` as the
@@ -147,7 +147,8 @@ command is `mx4-media <action>` (or the older `mx4-playpause`) run inside the
 overlay — MPRIS through `MprisController`, volume through `VolumeController`
 (`wpctl`, else `pactl`) — and keep the ring open, except `raise`.
 
-**Built-in sub-rings.** `media`, `screenshot` and `window` ship built in
+**Built-in sub-rings.** `media`, `screenshot`, `window`, `power` and
+`workspaces` ship built in
 (`builtinSubRing()` in `common/DesktopDefaults.h`, mirrored by the settings
 window's `defaults.py`): a `submenu` naming one opens `[radial:<id>]` when the
 config has it, otherwise the built-in ring. The Screenshot ring is an ordinary

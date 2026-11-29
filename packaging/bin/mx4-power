@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# mx4-power — lock, sleep or end the session, from the ring (or any hotkey).
+#
+#   mx4-power lock          lock the screen
+#   mx4-power screen-off    turn the screen off (any input turns it back on)
+#   mx4-power suspend
+#   mx4-power logout        log out          } always asked first, with the
+#   mx4-power reboot        restart          } desktop's own dialog (Cinnamon,
+#   mx4-power shutdown      shut down        } GNOME, Plasma, MATE, Xfce), else
+#                                            } zenity; never without asking
+#   mx4-power switch-user   the login screen, to log in as someone else
+#
+# Keep the action names in step with powerVerbs() in common/DesktopDefaults.h
+# and POWER_ACTIONS in daemon/mx4d/settings/model.py.
+set -uo pipefail
+
+PROG="$(basename "$0")"
+
+usage() {
+    echo "usage: ${PROG} lock|screen-off|suspend|logout|reboot|shutdown|switch-user" >&2
+    exit 2
+}
+
+[ $# -eq 1 ] || usage
+ACTION="$1"
+case "${ACTION}" in
+    lock|screen-off|suspend|logout|reboot|shutdown|switch-user) ;;
+    *) usage ;;
+esac
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+fail() {
+    echo "${PROG}: $*" >&2
+    if have notify-send; then
+        notify-send -a "MX Master 4" -i dialog-warning -h int:transient:1 \
+            "Power action not available" "$*" >/dev/null 2>&1 || true
+    fi
+    exit 1
+}
+
+DESKTOP="${XDG_CURRENT_DESKTOP:-}"
+
+case "${ACTION}" in
+    lock)
+        case "${DESKTOP}" in
+            *Cinnamon*|*CINNAMON*)
+                have cinnamon-screensaver-command \
+                    && exec cinnamon-screensaver-command --lock ;;
+        esac
+        have loginctl && exec loginctl lock-session
+        have xdg-screensaver && exec xdg-screensaver lock
+        fail "no way to lock the screen was found." ;;
+
+    screen-off)
+        # Let the click that picked this end first, or it wakes the screen.
+        sleep 0.6
+        if [ -n "${WAYLAND_DISPLAY:-}" ] && have kscreen-doctor; then
+            exec kscreen-doctor --dpms off
+        fi
+        [ -n "${DISPLAY:-}" ] && have xset && exec xset dpms force off
+        fail "needs xset (X11) or kscreen-doctor (Plasma on Wayland)." ;;
+
+    suspend)
+        have systemctl && exec systemctl suspend
+        have loginctl && exec loginctl suspend
+        fail "needs systemd (systemctl or loginctl)." ;;
+
+    switch-user)
+        have dm-tool && exec dm-tool switch-to-greeter       # LightDM (Mint)
+        have gdmflexiserver && exec gdmflexiserver           # GDM
+        fail "needs dm-tool (LightDM) or gdmflexiserver (GDM)." ;;
+esac
+
+# --- logout / reboot / shutdown: always through a dialog --------------------
+case "${DESKTOP}" in
+    *Cinnamon*|*CINNAMON*)
+        if have cinnamon-session-quit; then
+            case "${ACTION}" in
+                logout) exec cinnamon-session-quit --logout ;;
+                reboot) exec cinnamon-session-quit --reboot ;;
+                shutdown) exec cinnamon-session-quit --power-off ;;
+            esac
+        fi ;;
+    *GNOME*)
+        if have gnome-session-quit; then
+            case "${ACTION}" in
+                logout) exec gnome-session-quit --logout ;;
+                reboot) exec gnome-session-quit --reboot ;;
+                shutdown) exec gnome-session-quit --power-off ;;
+            esac
+        fi ;;
+    *KDE*)
+        case "${ACTION}" in
+            logout) prompt=promptLogout ;;
+            reboot) prompt=promptReboot ;;
+            shutdown) prompt=promptShutDown ;;
+        esac
+        exec dbus-send --session --type=method_call --dest=org.kde.LogoutPrompt \
+            /LogoutPrompt "org.kde.LogoutPrompt.${prompt}" ;;
+    *MATE*)
+        if have mate-session-save; then
+            case "${ACTION}" in
+                logout) exec mate-session-save --logout-dialog ;;
+                *) exec mate-session-save --shutdown-dialog ;; # offers restart too
+            esac
+        fi ;;
+    *XFCE*)
+        have xfce4-session-logout && exec xfce4-session-logout ;; # the dialog
+esac
+
+# Anywhere else: ask with zenity, then end the session through systemd.
+case "${ACTION}" in
+    logout) question="Log out now?"; ok="Log out" ;;
+    reboot) question="Restart the computer now?"; ok="Restart" ;;
+    shutdown) question="Shut down the computer now?"; ok="Shut down" ;;
+esac
+if [ "${ACTION}" = logout ] && [ -z "${XDG_SESSION_ID:-}" ]; then
+    fail "cannot tell which session to end."
+fi
+have zenity || fail "no dialog to confirm with (install zenity)."
+zenity --question --title="${ok}" --text="${question}" --ok-label="${ok}" \
+    --cancel-label="Cancel" --icon-name=system-shutdown >/dev/null 2>&1 || exit 0
+case "${ACTION}" in
+    logout) exec loginctl terminate-session "${XDG_SESSION_ID}" ;;
+    reboot) exec systemctl reboot ;;
+    shutdown) exec systemctl poweroff ;;
+esac

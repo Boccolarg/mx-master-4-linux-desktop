@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# mx4-workspace — move between workspaces, from the ring (or any hotkey).
+#
+#   mx4-workspace left | right          the workspace on the left / right
+#   mx4-workspace move-left | move-right
+#                                       take the window the ring was opened
+#                                       over to that workspace, and follow it
+#   mx4-workspace overview              every workspace at once (Expo)
+#   mx4-workspace windows               every window of this workspace (Scale)
+#   mx4-workspace new                   a new workspace, and switch to it
+#   mx4-workspace desktop               show the desktop (again to bring the
+#                                       windows back)
+#
+#   * Cinnamon: its own D-Bus actions (switch, Expo, Scale, new workspace) and
+#     its own Show desktop shortcut, read from its settings so a rebound
+#     shortcut still works. A window is moved through EWMH, which needs no
+#     shortcut (Cinnamon's are handled by Cinnamon itself, and can be unset).
+#   * KDE Plasma: KWin's own shortcuts over D-Bus.
+#   * Other X11 desktops: EWMH through xdotool and wmctrl (no overview, Scale
+#     or new workspace there).
+# Keep the action names in step with workspaceVerbs() in
+# common/DesktopDefaults.h and WORKSPACE_ACTIONS in settings/model.py.
+set -uo pipefail
+
+PROG="$(basename "$0")"
+
+usage() {
+    echo "usage: ${PROG} left|right|move-left|move-right|overview|windows|new|desktop" >&2
+    exit 2
+}
+
+[ $# -eq 1 ] || usage
+ACTION="$1"
+case "${ACTION}" in
+    left|right|move-left|move-right|overview|windows|new|desktop) ;;
+    *) usage ;;
+esac
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+fail() {
+    echo "${PROG}: $*" >&2
+    if have notify-send; then
+        notify-send -a "MX Master 4" -i dialog-warning -h int:transient:1 \
+            "Workspace action not available" "$*" >/dev/null 2>&1 || true
+    fi
+    exit 1
+}
+
+DESKTOP="${XDG_CURRENT_DESKTOP:-}"
+
+# --- KDE Plasma: KWin's own shortcuts --------------------------------------
+case "${DESKTOP}" in
+    *KDE*)
+        case "${ACTION}" in
+            left) shortcut="Switch One Desktop to the Left" ;;
+            right) shortcut="Switch One Desktop to the Right" ;;
+            move-left) shortcut="Window One Desktop to the Left" ;;
+            move-right) shortcut="Window One Desktop to the Right" ;;
+            overview) shortcut="Overview" ;;
+            windows) shortcut="Expose" ;;
+            desktop) shortcut="Show Desktop" ;;
+            new) fail "KWin has no shortcut for a new desktop." ;;
+        esac
+        sleep 0.2 # let the ring go
+        exec dbus-send --session --type=method_call --dest=org.kde.kglobalaccel \
+            /component/kwin org.kde.kglobalaccel.Component.invokeShortcut \
+            "string:${shortcut}" ;;
+esac
+
+# --- X11 ---------------------------------------------------------------------
+# Wait (up to 1.5 s) until the ring's window is gone, so a switch or an Expo
+# never starts under it.
+if [ -n "${DISPLAY:-}" ] && have xdotool; then
+    i=0
+    while [ "${i}" -lt 75 ] \
+        && xdotool search --onlyvisible --classname mx4-radial >/dev/null 2>&1; do
+        sleep 0.02
+        i=$((i + 1))
+    done
+fi
+
+cinnamon_call() { # a method of Cinnamon's own D-Bus interface
+    exec dbus-send --session --type=method_call --dest=org.Cinnamon \
+        /org/Cinnamon "org.Cinnamon.$1"
+}
+
+# The window manager's shortcut for a key of its keybinding settings, as
+# xdotool keys ("<Control><Shift><Alt>Left" -> "ctrl+shift+alt+Left").
+shortcut() {
+    local value accel mods=""
+    value="$(gsettings get "$1" "$2" 2>/dev/null)" || return 1
+    accel="$(printf '%s' "${value}" | sed -n "s/^\['\([^']*\)'.*/\1/p")"
+    [ -n "${accel}" ] || return 1
+    while [[ "${accel}" =~ ^\<([A-Za-z0-9_]+)\>(.*)$ ]]; do
+        case "${BASH_REMATCH[1],,}" in
+            primary|control|ctrl) mods+="ctrl+" ;;
+            shift) mods+="shift+" ;;
+            alt|mod1) mods+="alt+" ;;
+            super|mod4|meta) mods+="super+" ;;
+            *) return 1 ;;
+        esac
+        accel="${BASH_REMATCH[2]}"
+    done
+    [ -n "${accel}" ] && printf '%s%s' "${mods}" "${accel}"
+}
+
+# The window the ring was opened over, once the focus is back on it.
+focused_window() {
+    local win i=0
+    while [ "${i}" -lt 75 ]; do
+        win="$(xdotool getactivewindow 2>/dev/null)" || win=""
+        if [ -n "${win}" ]; then
+            case "$(xprop -id "${win}" WM_CLASS 2>/dev/null)" in
+                *[Mm][Xx]4-[Rr]adial*) ;;
+                *) echo "${win}"; return 0 ;;
+            esac
+        fi
+        sleep 0.02
+        i=$((i + 1))
+    done
+    return 1
+}
+
+WM=""
+case "${DESKTOP}" in
+    *Cinnamon*|*CINNAMON*)
+        WM=org.cinnamon.desktop.keybindings.wm
+        case "${ACTION}" in
+            left) cinnamon_call switchWorkspaceLeft ;;
+            right) cinnamon_call switchWorkspaceRight ;;
+            overview) cinnamon_call ShowExpo ;;
+            windows) cinnamon_call ShowOverview ;;
+            new) cinnamon_call JumpToNewWorkspace ;;
+        esac ;;
+    *GNOME*) WM=org.gnome.desktop.wm.keybindings ;;
+esac
+
+[ -n "${DISPLAY:-}" ] && have xdotool || fail "needs an X11 session and xdotool."
+
+case "${ACTION}" in
+    left|right) key="switch-to-workspace-${ACTION}" ;;
+    desktop) key="show-desktop" ;;
+    *) key="" ;;
+esac
+keys=""
+if [ -n "${WM}" ] && [ -n "${key}" ]; then
+    keys="$(shortcut "${WM}" "${key}")" || keys=""
+fi
+if [ -n "${keys}" ]; then
+    exec xdotool key "${keys}" # real key presses: the WM ignores synthetic ones
+fi
+
+# --- EWMH --------------------------------------------------------------------
+current="$(xdotool get_desktop 2>/dev/null)" || current=0
+count="$(xdotool get_num_desktops 2>/dev/null)" || count=1
+case "${ACTION}" in
+    left) [ "${current}" -gt 0 ] && exec xdotool set_desktop $((current - 1)) ;;
+    right) [ "${current}" -lt $((count - 1)) ] && exec xdotool set_desktop $((current + 1)) ;;
+    move-left|move-right)
+        win="$(focused_window)" || fail "no window has the focus."
+        if [ "${ACTION}" = move-left ]; then
+            target=$((current - 1))
+        else
+            target=$((current + 1))
+        fi
+        [ "${target}" -ge 0 ] && [ "${target}" -lt "${count}" ] || exit 0
+        xdotool set_desktop_for_window "${win}" "${target}"
+        xdotool set_desktop "${target}"
+        exec xdotool windowactivate "${win}" ;;
+    desktop)
+        have wmctrl || fail "needs wmctrl to show the desktop."
+        case "$(xprop -root _NET_SHOWING_DESKTOP 2>/dev/null)" in
+            *"= 1"*) exec wmctrl -k off ;;
+            *) exec wmctrl -k on ;;
+        esac ;;
+    overview|windows|new)
+        fail "'${ACTION}' needs Cinnamon or KDE Plasma." ;;
+esac
+exit 0

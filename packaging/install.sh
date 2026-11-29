@@ -167,7 +167,9 @@ log "installed ${BIN_DIR}/mx4-show"
 # name, kept for existing rings. mx4-screenshot: screenshots through the
 # desktop's own tool, for the Screenshot ring and hotkeys. mx4-window: window
 # actions (tile, maximize, close, ...) for the Window ring and hotkeys.
-for helper in mx4-media mx4-playpause mx4-screenshot mx4-window; do
+# mx4-power and mx4-workspace: the Power and Workspaces rings' actions.
+for helper in mx4-media mx4-playpause mx4-screenshot mx4-window mx4-power \
+    mx4-workspace; do
     install -Dm755 "${SCRIPT_DIR}/bin/${helper}" "${BIN_DIR}/${helper}"
     log "installed ${BIN_DIR}/${helper}"
 done

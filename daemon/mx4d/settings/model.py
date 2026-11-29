@@ -16,7 +16,7 @@ A slot's action is stored as a command line (no shell) or a ``submenu``; the
 window shows it as one of the ACTION_* kinds below. Built-in actions come in
 groups (GROUPS: media, screenshot), each run by its shipped helper and each with
 a built-in ring of the same id, used until the file has a ``[radial:<id>]``.
-Groups: media, screenshot, window.
+Groups: media, screenshot, window, power, workspaces.
 """
 
 from __future__ import annotations
@@ -156,7 +156,61 @@ WINDOW_GROUP = ActionGroup(
     hint="Acts on the window the ring was opened over, with your desktop's own "
     "window shortcuts where it has them.",
 )
-GROUPS = (MEDIA_GROUP, SCREENSHOT_GROUP, WINDOW_GROUP)
+# Power actions run the shipped mx4-power helper; log out, restart and shut
+# down always ask first. Keep in step with powerVerbs() in
+# common/DesktopDefaults.h and packaging/bin/mx4-power.
+POWER_RING = "power"
+POWER_ACTIONS = {
+    "lock": "Lock the screen",
+    "screen-off": "Turn the screen off",
+    "suspend": "Suspend",
+    "logout": "Log out (asks first)",
+    "reboot": "Restart (asks first)",
+    "shutdown": "Shut down (asks first)",
+    "switch-user": "Switch user",
+}
+POWER_GROUP = ActionGroup(
+    id=POWER_RING,
+    label="Power",
+    programs=("mx4-power",),
+    actions=POWER_ACTIONS,
+    default_action="lock",
+    ring_label="All power actions (a ring)",
+    slot_label="Power",
+    slot_icons=("system-shutdown", "system-log-out"),
+    hint="Log out, restart and shut down always ask first, with your desktop's "
+    "own dialog.",
+)
+
+# Workspace actions run the shipped mx4-workspace helper. Keep in step with
+# workspaceVerbs() in common/DesktopDefaults.h and packaging/bin/mx4-workspace.
+WORKSPACE_RING = "workspaces"
+WORKSPACE_ACTIONS = {
+    "left": "Workspace on the left",
+    "right": "Workspace on the right",
+    "move-left": "Take the window to the left workspace",
+    "move-right": "Take the window to the right workspace",
+    "overview": "All workspaces (overview)",
+    "windows": "All windows of this workspace",
+    "new": "New workspace",
+    "desktop": "Show the desktop, or the windows again",
+}
+WORKSPACE_GROUP = ActionGroup(
+    id=WORKSPACE_RING,
+    label="Workspaces",
+    programs=("mx4-workspace",),
+    actions=WORKSPACE_ACTIONS,
+    default_action="overview",
+    ring_label="All workspace actions (a ring)",
+    slot_label="Workspaces",
+    slot_icons=(
+        "preferences-desktop-workspaces",
+        "virtual-desktops",
+        "workspace-switcher",
+    ),
+    hint="Uses your desktop's own workspace actions and shortcuts.",
+)
+GROUPS = (MEDIA_GROUP, SCREENSHOT_GROUP, WINDOW_GROUP, POWER_GROUP, WORKSPACE_GROUP)
 BUILTIN_RINGS = tuple(group.id for group in GROUPS)
 
 _SLOT_KEY = re.compile(r"^(\d+)/")
@@ -269,6 +323,14 @@ def screenshot_command(action: str) -> str:
 
 def window_command(action: str) -> str:
     return builtin_command(WINDOW_GROUP, action)
+
+
+def power_command(action: str) -> str:
+    return builtin_command(POWER_GROUP, action)
+
+
+def workspace_command(action: str) -> str:
+    return builtin_command(WORKSPACE_GROUP, action)
 
 
 _MODIFIER_NAMES = {
@@ -517,9 +579,15 @@ __all__ = [
     "SCREENSHOT_ACTIONS",
     "SCREENSHOT_GROUP",
     "SCREENSHOT_RING",
+    "POWER_ACTIONS",
+    "POWER_GROUP",
+    "POWER_RING",
     "WINDOW_ACTIONS",
     "WINDOW_GROUP",
     "WINDOW_RING",
+    "WORKSPACE_ACTIONS",
+    "WORKSPACE_GROUP",
+    "WORKSPACE_RING",
     "Ring",
     "SettingsDoc",
     "Slot",
@@ -534,7 +602,9 @@ __all__ = [
     "media_of",
     "ring_name",
     "screenshot_command",
+    "power_command",
     "window_command",
+    "workspace_command",
     "shortcut_command",
     "shortcut_label",
     "shortcut_of",
