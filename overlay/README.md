@@ -207,5 +207,6 @@ plugin (the Kando approach); that is deliberately out of scope for v1.
   play-pause/next/previous/seek/raise.
 - `src/VolumeController.{h,cpp}` — the default output's volume and mute for the
   media ring's gauge, through `wpctl` or `pactl`.
-- `qml/RadialMenu.qml`, `qml/Segment.qml` — the GPU-drawn ring (Shape +
-  PathAngleArc), center hub, highlight, animations, pointer/keyboard input.
+- `qml/RadialMenu.qml`, `qml/Segment.qml` — the ring (wedges painted on a
+  `Canvas`, drawn through one multisampled layer), center hub, highlight,
+  animations, pointer/keyboard input.
