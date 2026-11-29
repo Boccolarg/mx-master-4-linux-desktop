@@ -13,6 +13,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango, PangoCairo  # noqa: E402
 
+from .icontint import parse_color, tint  # noqa: E402
 from .model import Ring  # noqa: E402
 
 # The window follows the GTK theme. [settings] accent = #rrggbb overrides the
@@ -82,28 +83,48 @@ def accent_rgba(widget: Gtk.Widget, accent: Optional[str]) -> Gdk.RGBA:
     return color if ok else Gdk.RGBA(0.54, 0.71, 0.98, 1.0)
 
 
-def load_icon(name: str, size: int, scale: int = 1) -> Optional[GdkPixbuf.Pixbuf]:
-    """A theme icon (or an image file) at ``size`` logical px, or None."""
+def load_icon(
+    name: str, size: int, scale: int = 1, icon_color: Optional[str] = None
+) -> Optional[GdkPixbuf.Pixbuf]:
+    """A theme icon (or an image file) at ``size`` logical px, or None.
+
+    With ``icon_color`` (#rrggbb), a flat icon is painted in it, as the ring
+    does ([radial] icon_color); colourful icons are returned as they are.
+    """
     px = size * scale
     try:
         if name and os.path.isabs(name) and os.path.exists(name):
-            return GdkPixbuf.Pixbuf.new_from_file_at_scale(name, px, px, True)
-        theme = Gtk.IconTheme.get_default()
-        if name and theme.has_icon(name):
-            return theme.load_icon_for_scale(
-                name, size, scale, Gtk.IconLookupFlags.FORCE_SIZE
+            pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(name, px, px, True)
+        else:
+            theme = Gtk.IconTheme.get_default()
+            pix = theme.load_icon_for_scale(
+                name if name and theme.has_icon(name) else "application-x-executable",
+                size,
+                scale,
+                Gtk.IconLookupFlags.FORCE_SIZE,
             )
-        return theme.load_icon_for_scale(
-            "application-x-executable", size, scale, Gtk.IconLookupFlags.FORCE_SIZE
-        )
     except Exception:  # noqa: BLE001 - a broken icon must never break the window
         return None
+    color = parse_color(icon_color or "")
+    if pix is None or color is None:
+        return pix
+    if not pix.get_has_alpha():
+        pix = pix.add_alpha(False, 0, 0, 0)
+    w, h, stride = pix.get_width(), pix.get_height(), pix.get_rowstride()
+    tinted = tint(pix.get_pixels(), w, h, stride, color)
+    if tinted is None:
+        return pix
+    return GdkPixbuf.Pixbuf.new_from_bytes(
+        GLib.Bytes.new(tinted), GdkPixbuf.Colorspace.RGB, True, 8, w, h, stride
+    )
 
 
-def icon_image(name: str, size: int = 24) -> Gtk.Image:
+def icon_image(
+    name: str, size: int = 24, icon_color: Optional[str] = None
+) -> Gtk.Image:
     """A Gtk.Image for a theme icon name or an image file path."""
-    if name and os.path.isabs(name):
-        pix = load_icon(name, size)
+    if (name and os.path.isabs(name)) or parse_color(icon_color or ""):
+        pix = load_icon(name, size, 1, icon_color)
         return Gtk.Image.new_from_pixbuf(pix) if pix else Gtk.Image()
     image = Gtk.Image.new_from_icon_name(
         name or "application-x-executable", Gtk.IconSize.BUTTON
@@ -132,6 +153,7 @@ class RingPreview(Gtk.DrawingArea):
         self.opacity = 0.82
         self.dim = False
         self.accent: Optional[str] = None
+        self.icon_color: Optional[str] = None
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.connect("draw", self._draw)
         self.connect("button-press-event", self._press)
@@ -144,9 +166,11 @@ class RingPreview(Gtk.DrawingArea):
         opacity: float,
         dim: bool,
         accent: Optional[str],
+        icon_color: Optional[str] = None,
     ) -> None:
         self.ring, self.selected = ring, selected
         self.opacity, self.dim, self.accent = opacity, dim, accent
+        self.icon_color = icon_color
         self.queue_draw()
 
     # geometry -----------------------------------------------------------
@@ -255,7 +279,7 @@ class RingPreview(Gtk.DrawingArea):
 
     def _draw_item(self, cr, icon, label, x, y, size, scale, fg, max_w) -> None:
         icon_px = max(16, int(size * 0.07))
-        pix = load_icon(icon, icon_px, scale)
+        pix = load_icon(icon, icon_px, scale, self.icon_color)
         if pix is not None:
             cr.save()
             cr.translate(x - icon_px / 2, y - icon_px / 2 - icon_px * 0.45)

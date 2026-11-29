@@ -139,6 +139,13 @@ play-pause` when `mx4-playpause` is missing, `xterm` as the last terminal).
 Action launching uses `QProcess` with an **argv list** (quote-aware split) —
 there is **no shell**, so menu labels/commands cannot inject.
 
+**Icon colour.** `[radial] icon_color = #rrggbb` paints every flat,
+single-colour icon (Papirus' action icons, `-symbolic` icons) in that colour,
+keeping its shape and anti-aliasing, so a ring of shortcut icons matches the
+desktop palette; colourful icons such as app logos are left as they are
+(`common/IconTint.h`; the settings window's preview does the same). Empty or
+unset means the icons look as the theme draws them.
+
 **Per-app rings** are ordinary `[radial:<id>]` sections: the daemon maps the
 focused window to an id through `[app_rings]` and passes it to `Show(menuId)`.
 For keyboard-shortcut slots use `mx4-keys` (e.g. `1/command = mx4-keys
