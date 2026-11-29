@@ -23,6 +23,9 @@ Gentoo were dropped from this fork because nobody could build or test them.
   - `mx4-screenshot` — screenshots (area, window, screen; saved or copied) through the
     desktop's own tool: `gnome-screenshot`, Spectacle or `xfce4-screenshooter`. Notifies
     with `notify-send`.
+  - `mx4-window` — window actions on the window under the ring: the desktop's own
+    shortcuts (Cinnamon/GNOME settings via `gsettings` + `xdotool`, KWin over D-Bus), else
+    EWMH through `wmctrl` and `xdotool`.
   - `mx4-keys` — sends a keyboard shortcut to the app under the ring, for per-app rings
     (needs `xdotool` and `xprop`).
 
@@ -77,7 +80,8 @@ Package names were cross-checked against the live Debian package database.
   bookworm/Ubuntu 24.04 ship 5.x).
 - **Recommends:** `wireplumber | pulseaudio-utils` (`wpctl` or `pactl`, for the media
   ring's volume gauge and the `mx4-media` volume actions); `gnome-screenshot |
-  kde-spectacle | xfce4-screenshooter`, `libnotify-bin` and `xdg-user-dirs` (`mx4-screenshot`); `xdotool` and `x11-utils`
+  kde-spectacle | xfce4-screenshooter`, `libnotify-bin` and `xdg-user-dirs` (`mx4-screenshot`);
+  `wmctrl` (`mx4-window` actions the desktop has no shortcut for); `xdotool` and `x11-utils`
   (`mx4-keys` shortcut slots and the Cinnamon menu slot of the built-in ring).
 
 ### What was fixed

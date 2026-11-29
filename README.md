@@ -27,6 +27,8 @@ notifications and window focus. Works on **Cinnamon** (X11), **KDE Plasma 6** an
   track and a volume gauge; it stays open between actions
 - **Screenshots** — a ring for an area, a window or the screen, saved or copied, through
   your desktop's own screenshot tool
+- **Window controls** — a ring to tile, maximize, minimize, close, center or keep on top the
+  window under the ring
 - **Native haptics** — real motor feedback on notifications, window focus, and menu nav
 - **No cloud, no root** — local daemon over HID++ 2.0; one udev rule is the only sudo
 
@@ -135,7 +137,8 @@ A radial slot — or the center — can open another ring via a `submenu` key po
 `[radial:<id>]` section; sub-rings get a **Back** hub automatically.
 
 Until you set up your own ring, the built-in one offers Applications, Next Workspace,
-Media, Screenshot, Lock Screen, Terminal and a free slot, using your desktop's own tools: on
+Media, Screenshot, Window, Lock Screen, Terminal and a free slot, using your desktop's own
+tools: on
 Cinnamon its menu, workspace switch and screensaver; on Plasma KRunner and KWin.
 
 ### Media controls
@@ -182,6 +185,21 @@ own tool: `gnome-screenshot` (Cinnamon), Spectacle (Plasma) or `xfce4-screenshoo
 with `gnome-screenshot`, shots keep its folder and file names, and copies need `xclip`.
 Like the media ring, it is saved as `[radial:screenshot]` once you edit it, and Reset
 brings the built-in one back.
+
+### Window controls
+
+The **Window** ring (`submenu = window`, the built-in ring's **Window** slot, or a
+*Built-in* slot set to Window) acts on the window you opened the ring over. Where the
+window goes sits on the axes: **Maximize** (again to restore) on top, **Minimize** below,
+**Left half** and **Right half** to the sides. **Keep on top** and **Fullscreen** (each again
+to undo) are on the upper diagonals, **Close** and **Center** on the lower ones.
+
+The `mx4-window` helper (`maximize`, `minimize`, `close`, `tile-left`, `tile-right`,
+`tile-up`, `tile-down`, `above`, `fullscreen`, `center`, `next-monitor`) does the work and
+can be bound to keyboard shortcuts too. On Cinnamon it presses the window manager's own
+shortcut for each action (read from its settings, so tiling is Cinnamon's own and a
+rebound shortcut still works); actions without a shortcut go to the window manager
+directly through `wmctrl`. On Plasma it runs KWin's own shortcuts.
 
 ### Per-app rings
 

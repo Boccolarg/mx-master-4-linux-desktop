@@ -196,8 +196,9 @@ void MenuConfig::loadFromIniOrDefault()
 
     // A non-"default" menu id selects [radial:<id>] first; "default" (or a
     // missing per-id section) falls back to [radial], then the built-in
-    // default. "media" and "screenshot" without a section of their own are
-    // the built-in rings (defaults::builtinSubRing).
+    // default. The built-in sub-rings (media, screenshot, window) are used for
+    // their ids while the config has no section of its own for them
+    // (defaults::builtinSubRing).
     if (!m_menuId.isEmpty() && m_menuId != QLatin1String("default")) {
         const QString idGroup =
             QStringLiteral("radial:") + m_menuId;

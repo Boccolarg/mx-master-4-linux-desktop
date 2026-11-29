@@ -68,6 +68,8 @@ override_dh_auto_install:
 	install -Dm755 packaging/bin/mx4-playpause $(DESTDIR)/usr/bin/mx4-playpause
 	# mx4-screenshot: screenshots through the desktop's own tool.
 	install -Dm755 packaging/bin/mx4-screenshot $(DESTDIR)/usr/bin/mx4-screenshot
+	# mx4-window: window actions (the desktop's shortcuts, else wmctrl/xdotool).
+	install -Dm755 packaging/bin/mx4-window $(DESTDIR)/usr/bin/mx4-window
 	# mx4-keys: keyboard-shortcut slots for per-app rings (xdotool, xprop).
 	install -Dm755 packaging/bin/mx4-keys $(DESTDIR)/usr/bin/mx4-keys
 	# --- udev rule (uaccess for Logitech VID 046d) ------------------------

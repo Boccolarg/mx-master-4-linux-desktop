@@ -10,6 +10,7 @@ from mx4d.settings.defaults import (
     builtin_sub_ring,
     media_ring,
     screenshot_ring,
+    window_ring,
 )
 from mx4d.settings.model import (
     ACTION_APP,
@@ -23,6 +24,8 @@ from mx4d.settings.model import (
     SCREENSHOT_ACTIONS,
     SCREENSHOT_GROUP,
     SCREENSHOT_RING,
+    WINDOW_ACTIONS,
+    WINDOW_RING,
     SettingsDoc,
     Slot,
     app_command,
@@ -96,6 +99,9 @@ def test_classify_and_describe():
     assert classify("mx4-screenshot window-copy") == ACTION_BUILTIN
     assert classify("/usr/bin/mx4-screenshot") == ACTION_BUILTIN
     assert classify("mx4-screenshot next") == ACTION_COMMAND
+    assert classify("mx4-window tile-left") == ACTION_BUILTIN
+    assert classify("mx4-window") == ACTION_BUILTIN  # maximizes
+    assert describe(Slot(command="mx4-window above")) == "Keep on top, or stop"
     assert builtin_of("mx4-screenshot")[1] == "area"
     assert builtin_of("mx4-screenshot timer")[0] is SCREENSHOT_GROUP
     assert builtin_of("kitty") is None
@@ -134,7 +140,13 @@ def test_action_commands_round_trip():
 
 def test_rings_load(tmp_path):
     doc, _ = _doc(tmp_path)
-    assert doc.ring_ids() == [DEFAULT_RING, MEDIA_RING, SCREENSHOT_RING, "vscode"]
+    assert doc.ring_ids() == [
+        DEFAULT_RING,
+        MEDIA_RING,
+        SCREENSHOT_RING,
+        WINDOW_RING,
+        "vscode",
+    ]
     main = doc.ring(DEFAULT_RING)
     assert main.center.label == "Files" and main.center.command == "nemo"
     assert [s.label for s in main.slots] == ["Firefox", "Play / Pause", "Schermata"]
@@ -210,6 +222,29 @@ def test_screenshot_ring_matches_the_overlay():
     assert builtin_sub_ring("vscode") is None
 
 
+def test_window_ring_matches_the_overlay():
+    ring = window_ring()
+    assert ring.id == WINDOW_RING and ring.style == ""
+    assert ring.center.command == "mx4-window maximize"
+    actions = [builtin_of(s.command)[1] for s in ring.slots]
+    # Clockwise from 12 o'clock, as windowRing() in common/DesktopDefaults.h.
+    assert actions == [
+        "maximize",
+        "above",
+        "tile-right",
+        "close",
+        "minimize",
+        "center",
+        "tile-left",
+        "fullscreen",
+    ]
+    assert set(actions) <= set(WINDOW_ACTIONS)
+    assert ring.slots[0].icon == "window-maximize-symbolic"
+    plain = window_ring(has_icon=lambda name: not name.endswith("-symbolic"))
+    assert plain.slots[0].icon == "window-maximize"
+    assert builtin_sub_ring(WINDOW_RING).slots == ring.slots
+
+
 def test_screenshot_ring_saves_and_resets(tmp_path):
     doc, path = _doc(tmp_path)
     assert doc.has_ring(SCREENSHOT_RING) and not doc.has_section(SCREENSHOT_RING)
@@ -256,7 +291,7 @@ def test_app_rings(tmp_path):
     doc.remove_app("ANTIGRAVITY-IDE")
     assert "antigravity-ide" not in doc.app_rings()
     doc.delete_ring("vscode")
-    assert doc.ring_ids() == [DEFAULT_RING, MEDIA_RING, SCREENSHOT_RING]
+    assert doc.ring_ids() == [DEFAULT_RING, MEDIA_RING, SCREENSHOT_RING, WINDOW_RING]
     assert doc.app_rings() == {}
     assert doc.new_ring_id("Visual Studio Code") == "visual-studio-code"
     doc.set_ring(doc.ring("visual-studio-code"))
@@ -306,6 +341,7 @@ def test_builtin_ring_matches_the_overlay_defaults():
         "switchdesktop",
         "media",
         "screenshot",
+        "window",
         "lock",
         "terminal",
         "custom",

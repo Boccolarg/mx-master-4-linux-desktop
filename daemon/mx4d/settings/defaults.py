@@ -1,6 +1,7 @@
 """The built-in rings, for a config that has none yet.
 
-Mirrors ``builtinRing()``, ``mediaRing()`` and ``screenshotRing()`` in
+Mirrors ``builtinRing()``, ``mediaRing()``, ``screenshotRing()`` and
+``windowRing()`` in
 common/DesktopDefaults.h, which
 the overlay shows until a ring is configured; keep the two in step. The main
 ring's center comes from mx4d.config.detect_task_manager, which the daemon
@@ -26,10 +27,12 @@ from .model import (
     MEDIA_RING,
     MEDIA_STYLE,
     SCREENSHOT_RING,
+    WINDOW_RING,
     Ring,
     Slot,
     media_command,
     screenshot_command,
+    window_command,
 )
 
 Has = Callable[[str], bool]
@@ -183,6 +186,15 @@ def builtin_ring(
                 SCREENSHOT_RING,
             ),
             Slot(
+                "window",
+                "Window",
+                _first_icon(
+                    has_icon, ["preferences-system-windows", "window-duplicate"]
+                ),
+                "",
+                WINDOW_RING,
+            ),
+            Slot(
                 "lock",
                 "Lock Screen",
                 "system-lock-screen",
@@ -260,10 +272,47 @@ def screenshot_ring() -> Ring:
     )
 
 
+def window_ring(has_icon: Optional[Has] = None) -> Ring:
+    """The built-in Window ring (until ``[radial:window]`` exists).
+
+    Where the window goes on the axes (maximize up, minimize down, the halves
+    to the sides), keep on top and fullscreen on the upper diagonals, Close and
+    Center on the lower ones. The center maximizes when the ring opens on its
+    own; as a sub-ring it goes back.
+    """
+
+    has_icon = has_icon or (lambda name: True)
+
+    def slot(slot_id: str, label: str, icon: str, action: str) -> Slot:
+        return Slot(slot_id, label, icon, window_command(action))
+
+    def title_bar(name: str) -> str:
+        # The symbolic title-bar icons are drawn full size, the plain ones (in
+        # Papirus) as small title-bar glyphs.
+        return _first_icon(has_icon, [name + "-symbolic", name])
+
+    return Ring(
+        id=WINDOW_RING,
+        center=slot("maximize", "Maximize", title_bar("window-maximize"), "maximize"),
+        slots=[
+            slot("maximize", "Maximize", title_bar("window-maximize"), "maximize"),
+            slot("above", "Keep on top", "window-pin", "above"),
+            slot("right", "Right half", "align-horizontal-right", "tile-right"),
+            slot("close", "Close", title_bar("window-close"), "close"),
+            slot("minimize", "Minimize", title_bar("window-minimize"), "minimize"),
+            slot("center", "Center", "align-horizontal-center", "center"),
+            slot("left", "Left half", "align-horizontal-left", "tile-left"),
+            slot("fullscreen", "Fullscreen", "view-fullscreen", "fullscreen"),
+        ],
+    )
+
+
 def builtin_sub_ring(ring_id: str, has_icon: Optional[Has] = None) -> Optional[Ring]:
-    """The built-in ring with this id (media, screenshot), else None."""
+    """The built-in ring with this id (media, screenshot, window), else None."""
     if ring_id == MEDIA_RING:
         return media_ring(has_icon)
     if ring_id == SCREENSHOT_RING:
         return screenshot_ring()
+    if ring_id == WINDOW_RING:
+        return window_ring(has_icon)
     return None

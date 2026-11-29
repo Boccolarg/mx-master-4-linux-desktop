@@ -16,6 +16,7 @@ A slot's action is stored as a command line (no shell) or a ``submenu``; the
 window shows it as one of the ACTION_* kinds below. Built-in actions come in
 groups (GROUPS: media, screenshot), each run by its shipped helper and each with
 a built-in ring of the same id, used until the file has a ``[radial:<id>]``.
+Groups: media, screenshot, window.
 """
 
 from __future__ import annotations
@@ -126,7 +127,36 @@ SCREENSHOT_GROUP = ActionGroup(
     hint="Uses your desktop's screenshot tool. Saved shots go to its folder, "
     "and a notification opens them.",
 )
-GROUPS = (MEDIA_GROUP, SCREENSHOT_GROUP)
+# Window actions run the shipped mx4-window helper on the window the ring was
+# opened over. Keep in step with windowVerbs() in common/DesktopDefaults.h and
+# packaging/bin/mx4-window.
+WINDOW_RING = "window"
+WINDOW_ACTIONS = {
+    "maximize": "Maximize or restore",
+    "minimize": "Minimize",
+    "close": "Close",
+    "tile-left": "Left half",
+    "tile-right": "Right half",
+    "tile-up": "Top half",
+    "tile-down": "Bottom half",
+    "above": "Keep on top, or stop",
+    "fullscreen": "Fullscreen, or leave it",
+    "center": "Center on the screen",
+    "next-monitor": "Move to the next monitor",
+}
+WINDOW_GROUP = ActionGroup(
+    id=WINDOW_RING,
+    label="Window",
+    programs=("mx4-window",),
+    actions=WINDOW_ACTIONS,
+    default_action="maximize",
+    ring_label="All window actions (a ring)",
+    slot_label="Window",
+    slot_icons=("preferences-system-windows", "window-duplicate"),
+    hint="Acts on the window the ring was opened over, with your desktop's own "
+    "window shortcuts where it has them.",
+)
+GROUPS = (MEDIA_GROUP, SCREENSHOT_GROUP, WINDOW_GROUP)
 BUILTIN_RINGS = tuple(group.id for group in GROUPS)
 
 _SLOT_KEY = re.compile(r"^(\d+)/")
@@ -235,6 +265,10 @@ def media_of(command: str) -> str:
 
 def screenshot_command(action: str) -> str:
     return builtin_command(SCREENSHOT_GROUP, action)
+
+
+def window_command(action: str) -> str:
+    return builtin_command(WINDOW_GROUP, action)
 
 
 _MODIFIER_NAMES = {
@@ -483,6 +517,9 @@ __all__ = [
     "SCREENSHOT_ACTIONS",
     "SCREENSHOT_GROUP",
     "SCREENSHOT_RING",
+    "WINDOW_ACTIONS",
+    "WINDOW_GROUP",
+    "WINDOW_RING",
     "Ring",
     "SettingsDoc",
     "Slot",
@@ -497,6 +534,7 @@ __all__ = [
     "media_of",
     "ring_name",
     "screenshot_command",
+    "window_command",
     "shortcut_command",
     "shortcut_label",
     "shortcut_of",

@@ -44,7 +44,8 @@ KIND_LABELS = (
 HINTS = {
     ACTION_APP: "Picked from your app menu, so there is no command to type.",
     ACTION_SHORTCUT: "Sent to the app once the ring has closed.",
-    ACTION_BUILTIN: "Actions that come with the ring: media controls and screenshots.",
+    ACTION_BUILTIN: "Actions that come with the ring: media controls, "
+    "screenshots and window controls.",
     ACTION_COMMAND: "Runs without a shell: quotes group words, nothing else is "
     "special.",
     ACTION_SUBMENU: "Opens another ring; its center goes back.",
