@@ -133,6 +133,27 @@ inline QStringList mediaCommand(const QString &verb)
     return {QStringLiteral("mx4-media"), verb};
 }
 
+// The built-in Screenshot ring: what a slot with "submenu = screenshot" opens.
+// A [radial:screenshot] section in config.ini replaces it.
+inline constexpr char kScreenshotRing[] = "screenshot";
+
+// Screenshot actions, run by the mx4-screenshot helper. Keep in step with
+// SCREENSHOT_ACTIONS in settings/model.py and packaging/bin/mx4-screenshot.
+inline const QStringList &screenshotVerbs()
+{
+    static const QStringList verbs = {QStringLiteral("area"),
+        QStringLiteral("window"), QStringLiteral("screen"),
+        QStringLiteral("area-copy"), QStringLiteral("window-copy"),
+        QStringLiteral("screen-copy"), QStringLiteral("timer"),
+        QStringLiteral("tool"), QStringLiteral("folder")};
+    return verbs;
+}
+
+inline QStringList screenshotCommand(const QString &verb)
+{
+    return {QStringLiteral("mx4-screenshot"), verb};
+}
+
 inline QStringList firstInstalled(const Environment &env,
     const QVector<QStringList> &candidates, const QStringList &fallback)
 {
@@ -304,6 +325,13 @@ inline QVector<Slot> builtinRing(const Environment &env)
                 {QStringLiteral("applications-multimedia"),
                     QStringLiteral("multimedia-player")}),
             {}, QString::fromLatin1(kMediaRing)},
+        {QStringLiteral("screenshot"), QStringLiteral("Screenshot"),
+            firstIcon(env,
+                {QStringLiteral("org.gnome.Screenshot"),
+                    QStringLiteral("applets-screenshooter"),
+                    QStringLiteral("accessories-screenshot"),
+                    QStringLiteral("spectacle")}),
+            {}, QString::fromLatin1(kScreenshotRing)},
         {QStringLiteral("lock"), QStringLiteral("Lock Screen"),
             QStringLiteral("system-lock-screen"), lockScreen(env)},
         {QStringLiteral("terminal"), QStringLiteral("Terminal"),
@@ -349,6 +377,66 @@ inline QVector<Slot> mediaRing(const Environment &env)
         slot("rewind", "Back 10 s", QStringLiteral("media-seek-backward"),
             "rewind"),
     };
+}
+
+// The Screenshot ring's center (shown when the ring is opened on its own; as
+// a sub-ring its center goes back): select an area and save it.
+inline Slot screenshotCenter()
+{
+    return {QStringLiteral("area"), QStringLiteral("Area"),
+        QStringLiteral("edit-select-all"),
+        screenshotCommand(QStringLiteral("area"))};
+}
+
+// The Screenshot ring, clockwise from 12 o'clock: saves on the right, the same
+// shots copied to the clipboard on the left at the same height, the app's own
+// options on top and the folder at the bottom.
+inline QVector<Slot> screenshotRing(const Environment &env)
+{
+    Q_UNUSED(env);
+    const auto slot = [](const char *id, const char *label, const char *icon,
+                          const char *verb) {
+        return Slot {QString::fromLatin1(id), QString::fromLatin1(label),
+            QString::fromLatin1(icon),
+            screenshotCommand(QString::fromLatin1(verb))};
+    };
+    return {
+        slot("tool", "More options", "configure", "tool"),
+        slot("area", "Area", "edit-select-all", "area"),
+        slot("window", "Window", "window", "window"),
+        slot("screen", "Screen", "view-fullscreen", "screen"),
+        slot("folder", "Open folder", "document-open-folder", "folder"),
+        slot("screencopy", "Copy screen", "edit-copy", "screen-copy"),
+        slot("windowcopy", "Copy window", "edit-copy", "window-copy"),
+        slot("areacopy", "Copy area", "edit-copy", "area-copy"),
+    };
+}
+
+// A ring that ships built in, used while config.ini has no [radial:<id>] of
+// its own: "media" (Media controls) and "screenshot". Returns false for any
+// other id. style is "media" for the media ring, "" otherwise.
+inline bool builtinSubRing(const QString &id, const Environment &env,
+    Slot *center, QVector<Slot> *segments, QString *style)
+{
+    if (id == QLatin1String(kMediaRing)) {
+        *center = mediaCenter();
+        *segments = mediaRing(env);
+        *style = QString::fromLatin1(kMediaStyle);
+        return true;
+    }
+    if (id == QLatin1String(kScreenshotRing)) {
+        *center = screenshotCenter();
+        *segments = screenshotRing(env);
+        style->clear();
+        return true;
+    }
+    return false;
+}
+
+inline bool isBuiltinSubRing(const QString &id)
+{
+    return id == QLatin1String(kMediaRing)
+        || id == QLatin1String(kScreenshotRing);
 }
 
 // argv as one config.ini "command" string that QProcess::splitCommand turns

@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+# mx4-screenshot — screenshots from the ring (or any hotkey).
+#
+#   mx4-screenshot [area]      select an area and save it
+#   mx4-screenshot window      the focused window, saved
+#   mx4-screenshot screen      the whole screen, saved
+#   mx4-screenshot area-copy | window-copy | screen-copy
+#                              the same, copied to the clipboard instead
+#   mx4-screenshot timer       the whole screen in 5 seconds, saved
+#   mx4-screenshot tool        the screenshot app, with all its options
+#   mx4-screenshot folder      open the folder screenshots are saved in
+#
+# It uses the desktop's own tool: gnome-screenshot (Cinnamon, GNOME, MATE),
+# Spectacle (KDE Plasma) or xfce4-screenshooter, whichever is installed (KDE
+# prefers Spectacle). Saved files go where that tool saves them, and a
+# notification shows each one, with a button to open it.
+#
+# The ring starts its action just before it closes, so the ring would be in
+# the picture: wait until its window is gone first. Keep the action names in
+# step with screenshotVerbs() in common/DesktopDefaults.h and
+# SCREENSHOT_ACTIONS in daemon/mx4d/settings/model.py.
+set -uo pipefail
+
+PROG="$(basename "$0")"
+TIMER_SECONDS=5
+
+usage() {
+    echo "usage: ${PROG} [area|window|screen|area-copy|window-copy|screen-copy|" \
+         "timer|tool|folder]" >&2
+    exit 2
+}
+
+[ $# -le 1 ] || usage
+ACTION="${1:-area}"
+case "${ACTION}" in
+    area|window|screen|area-copy|window-copy|screen-copy|timer|tool|folder) ;;
+    *) usage ;;
+esac
+
+# --- helpers -------------------------------------------------------------
+notify() { # summary body icon [file]: a file adds Open and Show in folder
+    command -v notify-send >/dev/null 2>&1 || return 0
+    if [ -n "${4:-}" ]; then
+        # -A waits for a click, so answer it in the background.
+        (
+            choice="$(notify-send -a Screenshot -i "$3" -h int:transient:1 \
+                -A open=Open -A folder="Show in folder" "$1" "$2" 2>/dev/null)"
+            case "${choice}" in
+                open) xdg-open "$4" >/dev/null 2>&1 ;;
+                folder) xdg-open "$(dirname "$4")" >/dev/null 2>&1 ;;
+            esac
+        ) &
+    else
+        notify-send -a Screenshot -i "$3" -h int:transient:1 "$1" "$2" \
+            >/dev/null 2>&1 || true
+    fi
+}
+
+# "file:///home/me/My%20Shots" -> "/home/me/My Shots" (other URIs: "").
+uri_path() {
+    case "$1" in
+        file://*) printf '%b' "$(printf '%s' "${1#file://}" | sed 's/%/\\x/g')" ;;
+        /*) printf '%s' "$1" ;;
+    esac
+}
+
+pictures_dir() {
+    local dir=""
+    command -v xdg-user-dir >/dev/null 2>&1 && dir="$(xdg-user-dir PICTURES)"
+    [ -n "${dir}" ] && [ -d "${dir}" ] || dir="${HOME}/Pictures"
+    printf '%s' "${dir}"
+}
+
+# Wait (up to 1.5 s) until the ring's window is gone, then a moment more so
+# the compositor drops its last frame. Wayland windows are out of xdotool's
+# sight, so there just wait.
+wait_for_ring() {
+    if [ -n "${WAYLAND_DISPLAY:-}" ] || ! command -v xdotool >/dev/null 2>&1; then
+        sleep 0.4
+        return
+    fi
+    local i=0
+    while [ "${i}" -lt 75 ] \
+        && xdotool search --onlyvisible --classname mx4-radial >/dev/null 2>&1; do
+        sleep 0.02
+        i=$((i + 1))
+    done
+    sleep 0.15
+}
+
+# --- the tool ------------------------------------------------------------
+TOOL=""
+case "${XDG_CURRENT_DESKTOP:-}" in
+    *KDE*) command -v spectacle >/dev/null 2>&1 && TOOL=spectacle ;;
+esac
+if [ -z "${TOOL}" ]; then
+    for candidate in gnome-screenshot xfce4-screenshooter spectacle; do
+        if command -v "${candidate}" >/dev/null 2>&1; then
+            TOOL="${candidate}"
+            break
+        fi
+    done
+fi
+if [ -z "${TOOL}" ]; then
+    notify "No screenshot tool" \
+        "Install gnome-screenshot, Spectacle or xfce4-screenshooter." \
+        dialog-warning
+    echo "${PROG}: no screenshot tool (gnome-screenshot, spectacle," \
+         "xfce4-screenshooter)" >&2
+    exit 1
+fi
+
+# Where the tool saves.
+save_dir() {
+    local dir=""
+    case "${TOOL}" in
+        gnome-screenshot)
+            dir="$(uri_path "$(gsettings get org.gnome.gnome-screenshot \
+                auto-save-directory 2>/dev/null | sed "s/^'//; s/'\$//")")" ;;
+        spectacle)
+            for reader in kreadconfig6 kreadconfig5; do
+                if command -v "${reader}" >/dev/null 2>&1; then
+                    dir="$(uri_path "$("${reader}" --file spectaclerc \
+                        --group ImageSave --key imageSaveLocation 2>/dev/null)")"
+                    break
+                fi
+            done
+            [ -n "${dir}" ] || dir="$(pictures_dir)/Screenshots" ;;
+    esac
+    [ -n "${dir}" ] && [ -d "${dir}" ] || dir="$(pictures_dir)"
+    printf '%s' "${dir}"
+}
+
+if [ "${ACTION}" = folder ]; then
+    exec xdg-open "$(save_dir)"
+fi
+
+copy=false
+case "${ACTION}" in *-copy) copy=true ;; esac
+target="${ACTION%-copy}" # area | window | screen | timer | tool
+
+args=()
+case "${TOOL}" in
+    gnome-screenshot)
+        case "${target}" in
+            area) args=(-a) ;;
+            window) args=(-w) ;;
+            timer) args=(-d "${TIMER_SECONDS}") ;;
+            tool) args=(-i) ;;
+        esac ;; # saved or copied below, through a file we name
+    spectacle)
+        # Background mode: no window, Spectacle saves (or copies) and notifies.
+        case "${target}" in
+            area) args=(-b -r) ;;
+            window) args=(-b -a) ;;
+            screen) args=(-b -f) ;;
+            timer) args=(-b -f -d "$((TIMER_SECONDS * 1000))") ;;
+            tool) args=() ;;
+        esac
+        ${copy} && args+=(-c) ;;
+    xfce4-screenshooter)
+        case "${target}" in
+            area) args=(-r) ;;
+            window) args=(-w) ;;
+            screen) args=(-f) ;;
+            timer) args=(-f -d "${TIMER_SECONDS}") ;;
+            tool) args=() ;;
+        esac
+        if [ "${target}" != tool ]; then
+            if ${copy}; then args+=(-c); else args+=(-s "$(save_dir)"); fi
+        fi ;;
+esac
+
+# The name gnome-screenshot gives a shot in dir, in the user's language
+# ("Schermata del 2026-11-29 18-30-00.png"), never one that is taken.
+shot_name() {
+    local dir="$1" stamp template again name n=2
+    stamp="$(date '+%Y-%m-%d %H-%M-%S')"
+    template='Screenshot from %s.%s'
+    again='Screenshot from %s - %d.%s'
+    if command -v gettext >/dev/null 2>&1; then
+        template="$(TEXTDOMAIN=gnome-screenshot gettext "${template}")"
+        again="$(TEXTDOMAIN=gnome-screenshot gettext "${again}")"
+    fi
+    [[ "${template}" == *%s*%s* ]] || template='Screenshot from %s.%s'
+    [[ "${again}" == *%s*%d*%s* ]] || again='Screenshot from %s - %d.%s'
+    # shellcheck disable=SC2059 # the format is the (translated) file name
+    name="$(printf "${template}" "${stamp}" png)"
+    while [ -e "${dir}/${name}" ]; do
+        # shellcheck disable=SC2059
+        name="$(printf "${again}" "${stamp}" "${n}" png)"
+        n=$((n + 1))
+    done
+    printf '%s' "${name}"
+}
+
+# Put a PNG on the clipboard (xclip on X11, wl-copy on Wayland).
+clipboard_tool() {
+    if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null 2>&1; then
+        echo wl-copy
+    elif [ -n "${DISPLAY:-}" ] && command -v xclip >/dev/null 2>&1; then
+        echo xclip
+    fi
+}
+copy_png() {
+    case "$(clipboard_tool)" in
+        wl-copy) wl-copy --type image/png < "$1" ;;
+        # xclip stays in the background, serving the picture until something
+        # else is copied.
+        xclip) xclip -selection clipboard -t image/png -i "$1" ;;
+        *) return 1 ;;
+    esac
+}
+
+wait_for_ring
+
+# The app itself, and Spectacle (which notifies on its own): just run it.
+if [ "${target}" = tool ] || [ "${TOOL}" = spectacle ]; then
+    exec "${TOOL}" "${args[@]}"
+fi
+
+# gnome-screenshot: always into a file we name, so a cancelled area (which
+# still exits 0) is told apart from a shot, and the notification can show it.
+if [ "${TOOL}" = gnome-screenshot ]; then
+    if ${copy}; then
+        if [ -z "$(clipboard_tool)" ]; then
+            exec gnome-screenshot "${args[@]}" -c # no way to tell: no notification
+        fi
+        shot="${XDG_RUNTIME_DIR:-/tmp}/mx4-screenshot.png"
+        rm -f "${shot}"
+        gnome-screenshot "${args[@]}" -f "${shot}"
+        [ -s "${shot}" ] || exit 0 # cancelled
+        copy_png "${shot}" || exit 1
+        notify "Screenshot copied" "Paste it wherever you need it." "${shot}"
+        exit 0
+    fi
+    dir="$(save_dir)"
+    shot="${dir}/$(shot_name "${dir}")"
+    gnome-screenshot "${args[@]}" -f "${shot}"
+    [ -s "${shot}" ] || exit 0 # cancelled
+    notify "Screenshot saved" "$(basename "${shot}")" "${shot}" "${shot}"
+    exit 0
+fi
+
+# xfce4-screenshooter saves into the folder (-s) with its own name: find it.
+dir="$(save_dir)"
+marker="$(mktemp)"
+trap 'rm -f "${marker}"' EXIT
+"${TOOL}" "${args[@]}"
+status=$?
+if ! ${copy}; then
+    shot="$(find "${dir}" -maxdepth 1 -type f -newer "${marker}" \
+        \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \) \
+        -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2-)"
+    if [ -n "${shot}" ]; then
+        notify "Screenshot saved" "$(basename "${shot}")" "${shot}" "${shot}"
+    fi
+fi
+exit "${status}"

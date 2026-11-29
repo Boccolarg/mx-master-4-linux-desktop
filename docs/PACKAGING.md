@@ -15,11 +15,14 @@ Gentoo were dropped from this fork because nobody could build or test them.
   and it **never runs as root**. It runs as a per-user session process (XDG autostart or, where
   available, a `systemctl --user` unit). Hardware access is granted by the shipped udev
   `uaccess` rule, not by privilege.
-- **Three userland helpers** are shipped and must be present in every package:
+- **Userland helpers** are shipped and must be present in every package:
   - `mx4-show` — invokes the Actions Ring overlay (requires `dbus-send`).
   - `mx4-media` — media actions: play/pause, skip, seek and show the player over MPRIS
     (`dbus-send`), volume and mute through `wpctl` or `pactl`. `mx4-playpause` is its older
     name, a small wrapper that must ship next to it.
+  - `mx4-screenshot` — screenshots (area, window, screen; saved or copied) through the
+    desktop's own tool: `gnome-screenshot`, Spectacle or `xfce4-screenshooter`. Notifies
+    with `notify-send`.
   - `mx4-keys` — sends a keyboard shortcut to the app under the ring, for per-app rings
     (needs `xdotool` and `xprop`).
 
@@ -73,7 +76,8 @@ Package names were cross-checked against the live Debian package database.
   on bookworm); and `liblayershellqtinterface6 | liblayershellqtinterface5` (trixie ships 6.x,
   bookworm/Ubuntu 24.04 ship 5.x).
 - **Recommends:** `wireplumber | pulseaudio-utils` (`wpctl` or `pactl`, for the media
-  ring's volume gauge and the `mx4-media` volume actions); `xdotool` and `x11-utils`
+  ring's volume gauge and the `mx4-media` volume actions); `gnome-screenshot |
+  kde-spectacle | xfce4-screenshooter`, `libnotify-bin` and `xdg-user-dirs` (`mx4-screenshot`); `xdotool` and `x11-utils`
   (`mx4-keys` shortcut slots and the Cinnamon menu slot of the built-in ring).
 
 ### What was fixed

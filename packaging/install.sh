@@ -164,8 +164,9 @@ log "installed ${BIN_DIR}/mx4-show"
 
 # mx4-media: media actions (play/pause, skip, seek, volume, show the player)
 # without playerctl, for media slots and hotkeys. mx4-playpause is its older
-# name, kept for existing rings.
-for helper in mx4-media mx4-playpause; do
+# name, kept for existing rings. mx4-screenshot: screenshots through the
+# desktop's own tool, for the Screenshot ring and hotkeys.
+for helper in mx4-media mx4-playpause mx4-screenshot; do
     install -Dm755 "${SCRIPT_DIR}/bin/${helper}" "${BIN_DIR}/${helper}"
     log "installed ${BIN_DIR}/${helper}"
 done

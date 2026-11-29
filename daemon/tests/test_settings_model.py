@@ -5,20 +5,29 @@ from __future__ import annotations
 import os
 
 from mx4d.config import DESKTOP_CINNAMON, DESKTOP_PLASMA, load_config
-from mx4d.settings.defaults import builtin_ring, media_ring
+from mx4d.settings.defaults import (
+    builtin_ring,
+    builtin_sub_ring,
+    media_ring,
+    screenshot_ring,
+)
 from mx4d.settings.model import (
     ACTION_APP,
+    ACTION_BUILTIN,
     ACTION_COMMAND,
-    ACTION_MEDIA,
     ACTION_SHORTCUT,
     ACTION_SUBMENU,
     DEFAULT_RING,
     MEDIA_ACTIONS,
     MEDIA_RING,
+    SCREENSHOT_ACTIONS,
+    SCREENSHOT_GROUP,
+    SCREENSHOT_RING,
     SettingsDoc,
     Slot,
     app_command,
     app_of,
+    builtin_of,
     classify,
     describe,
     media_command,
@@ -78,12 +87,18 @@ def _doc(tmp_path, text=CONFIG):
 
 def test_classify_and_describe():
     assert classify("mx4-keys ctrl+alt+p") == ACTION_SHORTCUT
-    assert classify("/home/u/.local/bin/mx4-playpause") == ACTION_MEDIA
-    assert classify("mx4-playpause next") == ACTION_MEDIA
-    assert classify("mx4-media volume-up") == ACTION_MEDIA
-    assert classify("mx4-media prev") == ACTION_MEDIA
+    assert classify("/home/u/.local/bin/mx4-playpause") == ACTION_BUILTIN
+    assert classify("mx4-playpause next") == ACTION_BUILTIN
+    assert classify("mx4-media volume-up") == ACTION_BUILTIN
+    assert classify("mx4-media prev") == ACTION_BUILTIN
     assert classify("mx4-media dance") == ACTION_COMMAND
     assert classify("mx4-media next now") == ACTION_COMMAND
+    assert classify("mx4-screenshot window-copy") == ACTION_BUILTIN
+    assert classify("/usr/bin/mx4-screenshot") == ACTION_BUILTIN
+    assert classify("mx4-screenshot next") == ACTION_COMMAND
+    assert builtin_of("mx4-screenshot")[1] == "area"
+    assert builtin_of("mx4-screenshot timer")[0] is SCREENSHOT_GROUP
+    assert builtin_of("kitty") is None
     assert classify("gtk-launch firefox") == ACTION_APP
     assert classify("firefox") == ACTION_COMMAND
     assert classify("") == ACTION_COMMAND
@@ -95,6 +110,8 @@ def test_classify_and_describe():
     assert describe(Slot(submenu="tools")) == "Opens the tools ring"
     assert describe(Slot(submenu=MEDIA_RING)) == "Opens the media controls"
     assert describe(Slot(command="mx4-media mute")) == "Mute or unmute"
+    assert describe(Slot(command="mx4-screenshot area-copy")) == "Area, copied"
+    assert describe(Slot(submenu=SCREENSHOT_RING)) == "Opens the screenshot ring"
 
 
 def test_action_commands_round_trip():
@@ -117,11 +134,11 @@ def test_action_commands_round_trip():
 
 def test_rings_load(tmp_path):
     doc, _ = _doc(tmp_path)
-    assert doc.ring_ids() == [DEFAULT_RING, MEDIA_RING, "vscode"]
+    assert doc.ring_ids() == [DEFAULT_RING, MEDIA_RING, SCREENSHOT_RING, "vscode"]
     main = doc.ring(DEFAULT_RING)
     assert main.center.label == "Files" and main.center.command == "nemo"
     assert [s.label for s in main.slots] == ["Firefox", "Play / Pause", "Schermata"]
-    assert main.slots[1].action == ACTION_MEDIA
+    assert main.slots[1].action == ACTION_BUILTIN
     code = doc.ring("vscode")
     assert code.center.action == ACTION_SHORTCUT
     assert (
@@ -165,8 +182,49 @@ def test_media_ring_matches_the_overlay():
         "rewind",
     ]
     assert set(actions) | {"play-pause"} == set(MEDIA_ACTIONS)
-    assert all(s.action == ACTION_MEDIA for s in ring.slots)
+    assert all(s.action == ACTION_BUILTIN for s in ring.slots)
     assert ring.slots[5].icon == "go-jump"
+
+
+def test_screenshot_ring_matches_the_overlay():
+    ring = screenshot_ring()
+    assert ring.id == SCREENSHOT_RING and ring.style == ""
+    assert ring.center.command == "mx4-screenshot area"
+    actions = [builtin_of(s.command)[1] for s in ring.slots]
+    # Clockwise from 12 o'clock, as screenshotRing() in common/DesktopDefaults.h:
+    # saves on the right, the same shots copied on the left.
+    assert actions == [
+        "tool",
+        "area",
+        "window",
+        "screen",
+        "folder",
+        "screen-copy",
+        "window-copy",
+        "area-copy",
+    ]
+    assert set(actions) | {"timer"} == set(SCREENSHOT_ACTIONS)
+    assert all(s.action == ACTION_BUILTIN for s in ring.slots)
+    assert builtin_sub_ring(SCREENSHOT_RING).slots == ring.slots
+    assert builtin_sub_ring(MEDIA_RING).id == MEDIA_RING
+    assert builtin_sub_ring("vscode") is None
+
+
+def test_screenshot_ring_saves_and_resets(tmp_path):
+    doc, path = _doc(tmp_path)
+    assert doc.has_ring(SCREENSHOT_RING) and not doc.has_section(SCREENSHOT_RING)
+    ring = screenshot_ring()
+    ring.slots[0].label = "App"
+    doc.set_ring(ring)
+    doc.save()
+    text = path.read_text(encoding="utf-8")
+    assert (
+        "[radial:screenshot]" in text
+        and "style" not in text.split("[radial:screenshot]")[1].split("[")[0]
+    )
+    assert doc.ring(SCREENSHOT_RING).slots[0].label == "App"
+    doc.delete_ring(SCREENSHOT_RING)
+    assert doc.has_ring(SCREENSHOT_RING) and not doc.has_section(SCREENSHOT_RING)
 
 
 def test_set_ring_rewrites_only_ring_keys(tmp_path):
@@ -198,7 +256,8 @@ def test_app_rings(tmp_path):
     doc.remove_app("ANTIGRAVITY-IDE")
     assert "antigravity-ide" not in doc.app_rings()
     doc.delete_ring("vscode")
-    assert doc.ring_ids() == [DEFAULT_RING, MEDIA_RING] and doc.app_rings() == {}
+    assert doc.ring_ids() == [DEFAULT_RING, MEDIA_RING, SCREENSHOT_RING]
+    assert doc.app_rings() == {}
     assert doc.new_ring_id("Visual Studio Code") == "visual-studio-code"
     doc.set_ring(doc.ring("visual-studio-code"))
     assert doc.new_ring_id("Visual Studio Code") == "visual-studio-code-2"
@@ -240,6 +299,17 @@ def test_builtin_ring_matches_the_overlay_defaults():
     media = next(s for s in ring.slots if s.id == "media")
     assert media.submenu == MEDIA_RING and media.command == ""
     assert media.action == ACTION_SUBMENU
+    shot = next(s for s in ring.slots if s.id == "screenshot")
+    assert shot.submenu == SCREENSHOT_RING and shot.command == ""
+    assert [s.id for s in ring.slots] == [
+        "appmenu",
+        "switchdesktop",
+        "media",
+        "screenshot",
+        "lock",
+        "terminal",
+        "custom",
+    ]
     assert cmds["custom"] == ""
     assert (
         ring.slots[0].icon == "app-launcher" and ring.slots[1].label == "Next Workspace"
