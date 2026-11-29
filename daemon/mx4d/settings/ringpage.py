@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Optional
 
-from gi.repository import Gtk, Pango
+from gi.repository import Gdk, Gtk, Pango
 
 from . import dialogs
 from .context import Context
 from .defaults import builtin_ring
+from .icontint import parse_color
 from .model import (
     ACTION_APP,
     ACTION_COMMAND,
@@ -112,6 +113,11 @@ class RingPage(Gtk.Box):
         self.dim.connect("notify::active", self._on_look)
         self.icons_follow = Gtk.Switch()
         self.icons_follow.connect("notify::active", self._on_look)
+        self.tint_switch = Gtk.Switch()
+        self.tint_switch.connect("notify::active", self._on_look)
+        self.tint_button = Gtk.ColorButton(use_alpha=False, title="Flat icon color")
+        self.tint_button.set_tooltip_text("Color of the flat icons")
+        self.tint_button.connect("color-set", self._on_look)
         inner.pack_start(
             setting_row("Opacity", None, self.opacity, target=self.opacity),
             False,
@@ -120,6 +126,18 @@ class RingPage(Gtk.Box):
         )
         inner.pack_start(
             setting_row("Dim the background", None, self.dim, target=self.dim),
+            False,
+            False,
+            0,
+        )
+        inner.pack_start(
+            setting_row(
+                "Flat icons in one color",
+                "Line icons take it; app logos keep theirs",
+                self.tint_button,
+                self.tint_switch,
+                target=self.tint_switch,
+            ),
             False,
             False,
             0,
@@ -350,7 +368,23 @@ class RingPage(Gtk.Box):
         self.icons_follow.set_active(
             doc.get_bool("radial", "icons_follow_opacity", True)
         )
+        color = doc.get("radial", "icon_color", "").strip()
+        rgba = Gdk.RGBA()
+        if not (parse_color(color) and rgba.parse(color)):
+            rgba.parse(self.ctx.accent or "#89b4fa")
+        self.tint_button.set_rgba(rgba)
+        self.tint_switch.set_active(parse_color(color) is not None)
+        self.tint_button.set_sensitive(self.tint_switch.get_active())
         self._updating = False
+
+    def _icon_color(self):
+        """The [radial] icon_color in effect, or None."""
+        if not self.tint_switch.get_active():
+            return None
+        c = self.tint_button.get_rgba()
+        return "#%02x%02x%02x" % tuple(
+            int(round(v * 255)) for v in (c.red, c.green, c.blue)
+        )
 
     def _on_look(self, *_args) -> None:
         if self._updating:
@@ -359,8 +393,15 @@ class RingPage(Gtk.Box):
         doc.set("radial", "opacity", int(self.opacity.get_value()))
         doc.set("radial", "backdrop", self.dim.get_active())
         doc.set("radial", "icons_follow_opacity", self.icons_follow.get_active())
+        tint_before = doc.get("radial", "icon_color", "")
+        doc.set("radial", "icon_color", self._icon_color() or "")
+        self.tint_button.set_sensitive(self.tint_switch.get_active())
         self.ctx.changed()
-        self._refresh_preview()
+        if doc.get("radial", "icon_color", "") != tint_before:
+            self._fill_slots()
+            self._select(self.sel)
+        else:
+            self._refresh_preview()
 
     # slots ---------------------------------------------------------------
     def _all(self) -> list[Slot]:
@@ -384,7 +425,9 @@ class RingPage(Gtk.Box):
             num = Gtk.Label(label="C" if i == 0 else str(i), width_chars=2)
             num.get_style_context().add_class("mx4-dim")
             line.pack_start(num, False, False, 0)
-            line.pack_start(icon_image(slot.icon, 18), False, False, 0)
+            line.pack_start(
+                icon_image(slot.icon, 18, self._icon_color()), False, False, 0
+            )
             name = Gtk.Label(
                 label=slot.label,
                 xalign=0,
@@ -429,6 +472,7 @@ class RingPage(Gtk.Box):
             self.opacity.get_value() / 100.0,
             self.dim.get_active(),
             self.ctx.accent,
+            self._icon_color(),
         )
 
     def _commit(self, refresh_list: bool = True) -> None:
@@ -487,7 +531,7 @@ class RingPage(Gtk.Box):
         slot = self._current()
         self._updating = True
         self.label_entry.set_text(slot.label)
-        self.icon_button.set_image(icon_image(slot.icon, 20))
+        self.icon_button.set_image(icon_image(slot.icon, 20, self._icon_color()))
         kind = self._kind(slot)
         for name, button in self.kind_buttons.items():
             button.set_active(name == kind)

@@ -67,3 +67,8 @@ jobs:
           g++ -std=c++17 -fPIC -Wall -Wextra common/tests/test_desktop_defaults.cpp \
             -I common $(pkg-config --cflags --libs Qt6Gui) -o build/test_desktop_defaults
           build/test_desktop_defaults
+      - name: Flat icons take the icon color
+        run: |
+          g++ -std=c++17 -fPIC -Wall -Wextra common/tests/test_icon_tint.cpp \
+            -I common $(pkg-config --cflags --libs Qt6Gui) -o build/test_icon_tint
+          build/test_icon_tint

@@ -119,6 +119,7 @@ default_menu = default
 opacity = 82                 ; ring fill opacity, 20-100 (100 = solid)
 icons_follow_opacity = true  ; false keeps icons/labels fully opaque
 backdrop = true              ; dim square behind the ring and media panel
+icon_color = #89b4fa         ; paint flat icons in one color (app logos keep theirs)
 
 [source:focus]
 enabled = true

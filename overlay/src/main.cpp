@@ -15,6 +15,7 @@
 #include <QtGlobal>
 
 #include "DaemonHaptics.h"
+#include "IconTint.h"
 #include "MenuConfig.h"
 #include "MprisController.h"
 #include "OverlayService.h"
@@ -34,12 +35,15 @@ constexpr int kMediaHeight = 264;
 
 // Serves freedesktop theme icons to QML as "image://theme/<icon-name>".
 // Falls back to a transparent pixmap when the icon is absent, so QML never
-// shows a broken-image box and never crashes.
+// shows a broken-image box and never crashes. With a tint ([radial]
+// icon_color), flat single-colour icons are painted in it (IconTint.h).
 class ThemeIconProvider : public QQuickImageProvider
 {
 public:
-    ThemeIconProvider()
-        : QQuickImageProvider(QQuickImageProvider::Pixmap) {}
+    explicit ThemeIconProvider(const QColor &tint = QColor())
+        : QQuickImageProvider(QQuickImageProvider::Pixmap)
+        , m_tint(tint)
+    { }
 
     QPixmap requestPixmap(const QString &id, QSize *size,
                           const QSize &requestedSize) override
@@ -50,21 +54,31 @@ public:
         if (pm.isNull()) {
             pm = QPixmap(dim, dim);
             pm.fill(Qt::transparent);
+        } else if (m_tint.isValid()) {
+            const qreal dpr = pm.devicePixelRatio();
+            pm = QPixmap::fromImage(tintFlatIcon(pm.toImage(), m_tint));
+            pm.setDevicePixelRatio(dpr);
         }
         if (size) {
             *size = pm.size();
         }
         return pm;
     }
+
+private:
+    QColor m_tint;
 };
 
 // Overlay look, from [radial] in config.ini:
 //   opacity              = 20..100     fill opacity of the ring in percent
 //                                      (100 = solid; floor keeps it visible;
-//                                      default 82 = the original translucent look)
+//                                      default 82 = the original translucent
+//                                      look)
 //   icons_follow_opacity = true|false  icons/labels fade with the ring, or
 //                                      stay fully opaque
 //   backdrop             = true|false  dim square behind the ring / media panel
+//   icon_color           = #rrggbb     paint flat (single-colour) icons in it;
+//                                      empty = as the icon theme draws them
 // Read on every show so edits apply without restarting the overlay.
 constexpr int kMinRingOpacityPct = 20;
 constexpr int kDefaultRingOpacityPct = 82;
@@ -80,6 +94,13 @@ bool iniBool(const RawIni &ini, const QString &key, bool fallback)
         return false;
     }
     return true;
+}
+
+QColor iconTint()
+{
+    const RawIni ini = RawIni::load(MenuConfig::configPath());
+    return iconColorFrom(
+        ini.value(QStringLiteral("radial/icon_color")).toString());
 }
 
 void applyAppearance(QQuickView *view)
@@ -113,8 +134,8 @@ QQuickView *makeView(QGuiApplication &app,
     view->resize(kOverlaySize, kOverlaySize);
 
     // Engine takes ownership of the provider.
-    view->engine()->addImageProvider(QStringLiteral("theme"),
-                                     new ThemeIconProvider);
+    view->engine()->addImageProvider(
+        QStringLiteral("theme"), new ThemeIconProvider(iconTint()));
 
     view->rootContext()->setContextProperty(QStringLiteral("Radial"),
                                              controller);
@@ -212,8 +233,8 @@ int main(int argc, char *argv[])
         auto *v = new QQuickView();
         v->setResizeMode(QQuickView::SizeRootObjectToView);
         v->resize(kMediaWidth, kMediaHeight);
-        v->engine()->addImageProvider(QStringLiteral("theme"),
-                                       new ThemeIconProvider);
+        v->engine()->addImageProvider(
+            QStringLiteral("theme"), new ThemeIconProvider(iconTint()));
         v->rootContext()->setContextProperty(QStringLiteral("Media"), mpris);
         applyAppearance(v);
         platform->configure(v, QSize(kMediaWidth, kMediaHeight));
