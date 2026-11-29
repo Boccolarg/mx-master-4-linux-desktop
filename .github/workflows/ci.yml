@@ -32,7 +32,7 @@ jobs:
         run: pipx run ruff format --check
 
   qt:
-    name: Overlay and settings window (Qt 6.4)
+    name: Overlay (Qt 6.4)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
