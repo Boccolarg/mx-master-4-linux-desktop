@@ -17,8 +17,9 @@ Gentoo were dropped from this fork because nobody could build or test them.
   `uaccess` rule, not by privilege.
 - **Three userland helpers** are shipped and must be present in every package:
   - `mx4-show` — invokes the Actions Ring overlay (requires `dbus-send`).
-  - `mx4-playpause` — MPRIS play/pause helper. Uses `qdbus6`/`qdbus` only when it can really
-    reach the bus, otherwise `dbus-send` (always present).
+  - `mx4-media` — media actions: play/pause, skip, seek and show the player over MPRIS
+    (`dbus-send`), volume and mute through `wpctl` or `pactl`. `mx4-playpause` is its older
+    name, a small wrapper that must ship next to it.
   - `mx4-keys` — sends a keyboard shortcut to the app under the ring, for per-app rings
     (needs `xdotool` and `xprop`).
 
@@ -48,7 +49,7 @@ sudo apt install -y build-essential devscripts debhelper cmake ninja-build pkg-c
 cd mx-master-4-linux-desktop
 cp -r packaging/debian debian
 dpkg-buildpackage -us -uc -b
-sudo apt install -y ../mx-master-4-desktop_0.1.0-2_*.deb   # apt pulls runtime deps (python3-dbus, python3-gi, python3-xlib, qml6 modules, dbus-bin, qdbus-qt6, layer-shell runtime)
+sudo apt install -y ../mx-master-4-desktop_0.1.0-2_*.deb   # apt pulls runtime deps (python3-dbus, python3-gi, python3-xlib, qml6 modules, dbus-bin, layer-shell runtime)
 # Then, per-user: log out/in (or `systemctl --user enable --now mx4desktop.service mx4-overlay.service`), or run `mx4d --verbose &`. Configure with `mx4-config`.
 # Re-plug the receiver once so the shipped udev uaccess rule (/lib/udev/rules.d/70-mx-master-4.rules) grants your session access.
 ```
@@ -71,10 +72,9 @@ Package names were cross-checked against the live Debian package database.
   overlay's QML modules including `qml6-module-qtquick-templates`; `dbus-bin | dbus` (`dbus-send` lives in `dbus-bin` on trixie, `dbus`
   on bookworm); and `liblayershellqtinterface6 | liblayershellqtinterface5` (trixie ships 6.x,
   bookworm/Ubuntu 24.04 ship 5.x).
-- **Recommends:** `qdbus-qt6` (provides `/usr/bin/qdbus6` on trixie/Ubuntu — the fast
-  `mx4-playpause` path; only a Recommends because bookworm ships `qdbus` off-`PATH`, so the
-  `dbus-send` fallback covers it); `xdotool` and `x11-utils` (`mx4-keys` shortcut slots and the
-  Cinnamon menu slot of the built-in ring).
+- **Recommends:** `wireplumber | pulseaudio-utils` (`wpctl` or `pactl`, for the media
+  ring's volume gauge and the `mx4-media` volume actions); `xdotool` and `x11-utils`
+  (`mx4-keys` shortcut slots and the Cinnamon menu slot of the built-in ring).
 
 ### What was fixed
 
@@ -94,9 +94,6 @@ Package names were cross-checked against the live Debian package database.
   `dpkg-dev`/`devscripts`/`lintian`). Static structure, makefile parse (`make -f rules -n`),
   shell syntax, and every dependency name were verified instead. *Packaging is lint-checked;
   full build not yet run on Debian.*
-- On bookworm, `qdbus-qt6` installs `qdbus` at `/usr/lib/qt6/bin/qdbus` (off `PATH`, not named
-  `qdbus6`), so `mx4-playpause` uses the `dbus-send` fallback there — functionally correct;
-  `qdbus-qt6` is only a Recommends.
 - `Build-Depends liblayershellqtinterface-dev` resolves to 5.27 on bookworm/Ubuntu 24.04 and 6.x
   on trixie; the quilt patch `layershellqt-setdesiredsize-compat.patch` handles the 5.x vs 6.x
   API split, but the actual compile against both was not executed here.

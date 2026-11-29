@@ -7,12 +7,14 @@ are kept, and every save goes through a temp file and a rename.
 
 A ring is ``[radial]`` (id ``default``) or ``[radial:<id>]``::
 
+    style = media                                  (media rings only)
     center/label, center/icon, center/command, center/submenu
     count = N
     1/id, 1/label, 1/icon, 1/command, 1/submenu   ... up to N
 
 A slot's action is stored as a command line (no shell) or a ``submenu``; the
-window shows it as one of the ACTION_* kinds below.
+window shows it as one of the ACTION_* kinds below. ``media`` is the built-in
+Media controls ring until the file has a ``[radial:media]`` of its own.
 """
 
 from __future__ import annotations
@@ -23,9 +25,10 @@ import shlex
 from dataclasses import dataclass, field
 from typing import Optional
 
-from ..config import CONFIG_PATH, _new_parser, write_parser_atomically
+from ..config import CONFIG_PATH, MEDIA_RING, _new_parser, write_parser_atomically
 
 DEFAULT_RING = "default"
+MEDIA_STYLE = "media"
 APP_RINGS_SECTION = "app_rings"
 
 ACTION_APP = "app"
@@ -35,12 +38,23 @@ ACTION_COMMAND = "command"
 ACTION_SUBMENU = "submenu"
 ACTIONS = (ACTION_APP, ACTION_SHORTCUT, ACTION_MEDIA, ACTION_COMMAND, ACTION_SUBMENU)
 
-# Media actions run the shipped mx4-playpause helper (MPRIS, no playerctl).
+# Media actions run the shipped mx4-media helper (MPRIS and the sound server,
+# no playerctl), or inside the overlay in a media ring. Keep in step with
+# mediaVerbs() in common/DesktopDefaults.h and packaging/bin/mx4-media.
 MEDIA_ACTIONS = {
     "play-pause": "Play or pause",
     "next": "Next track",
     "previous": "Previous track",
+    "forward": "Forward 10 seconds",
+    "rewind": "Back 10 seconds",
+    "volume-up": "Volume up",
+    "volume-down": "Volume down",
+    "mute": "Mute or unmute",
+    "raise": "Show the player",
 }
+# Older spellings the helper still accepts.
+_MEDIA_ALIASES = {"toggle": "play-pause", "prev": "previous"}
+MEDIA_PROGRAMS = ("mx4-media", "mx4-playpause")
 
 _SLOT_KEY = re.compile(r"^(\d+)/")
 
@@ -67,6 +81,8 @@ class Ring:
     id: str
     center: Slot = field(default_factory=Slot)
     slots: list[Slot] = field(default_factory=list)
+    # "media" for a media ring (track, volume gauge, stays open), else "".
+    style: str = ""
 
 
 def section_for(ring_id: str) -> str:
@@ -91,7 +107,10 @@ def classify(command: str, submenu: str = "") -> str:
     program = os.path.basename(argv[0])
     if program == "mx4-keys" and len(argv) > 1:
         return ACTION_SHORTCUT
-    if program == "mx4-playpause" and (len(argv) == 1 or argv[1] in MEDIA_ACTIONS):
+    if program in MEDIA_PROGRAMS and (
+        len(argv) == 1
+        or (len(argv) == 2 and _MEDIA_ALIASES.get(argv[1], argv[1]) in MEDIA_ACTIONS)
+    ):
         return ACTION_MEDIA
     if program == "gtk-launch" and len(argv) == 2:
         return ACTION_APP
@@ -114,12 +133,13 @@ def app_of(command: str) -> Optional[str]:
 
 
 def media_command(action: str) -> str:
-    return "mx4-playpause" if action == "play-pause" else "mx4-playpause " + action
+    return "mx4-media " + action
 
 
 def media_of(command: str) -> str:
     argv = argv_of(command)
-    return argv[1] if len(argv) > 1 else "play-pause"
+    action = argv[1] if len(argv) > 1 else "play-pause"
+    return _MEDIA_ALIASES.get(action, action)
 
 
 _MODIFIER_NAMES = {
@@ -163,6 +183,8 @@ def shortcut_label(keys: str) -> str:
 def describe(slot: Slot, app_name: Optional[str] = None) -> str:
     """One line saying what a slot does, for lists."""
     action = slot.action
+    if action == ACTION_SUBMENU and slot.submenu.strip() == MEDIA_RING:
+        return "Opens the media controls"
     if action == ACTION_SUBMENU:
         return "Opens the %s ring" % slot.submenu
     if action == ACTION_SHORTCUT:
@@ -221,12 +243,17 @@ class SettingsDoc:
 
     # rings -------------------------------------------------------------------
     def ring_ids(self) -> list[str]:
-        """``default`` first, then every ``[radial:<id>]`` in file order."""
-        ids = [DEFAULT_RING]
+        """``default``, then ``media`` (built in, so always there), then every
+        other ``[radial:<id>]`` in file order."""
+        ids = [DEFAULT_RING, MEDIA_RING]
         for section in self.parser.sections():
-            if section.startswith("radial:") and section[7:]:
+            if section.startswith("radial:") and section[7:] not in ("", MEDIA_RING):
                 ids.append(section[7:])
         return ids
+
+    def has_section(self, ring_id: str) -> bool:
+        """Whether the file has this ring (``media`` may be the built-in one)."""
+        return self.parser.has_section(section_for(ring_id))
 
     def has_ring(self, ring_id: str) -> bool:
         return ring_id in self.ring_ids()
@@ -237,6 +264,10 @@ class SettingsDoc:
         if not self.parser.has_section(section):
             return ring
         get = lambda key, fb="": self.parser.get(section, key, fallback=fb)  # noqa: E731
+        # [radial:media] is a media ring unless its style says otherwise.
+        ring.style = (
+            get("style", MEDIA_STYLE if ring_id == MEDIA_RING else "").strip().lower()
+        )
         ring.center = Slot(
             id="center",
             label=get(
@@ -271,6 +302,10 @@ class SettingsDoc:
         for key in list(self.parser.options(section)):
             if key == "count" or key.startswith("center/") or _SLOT_KEY.match(key):
                 self.parser.remove_option(section, key)
+        if ring.style:
+            self.parser.set(section, "style", ring.style)
+        else:
+            self.parser.remove_option(section, "style")
         self._write_slot(section, "center/", ring.center)
         self.parser.set(section, "count", str(len(ring.slots)))
         for i, slot in enumerate(ring.slots, start=1):
@@ -327,6 +362,8 @@ def ring_name(ring_id: str) -> str:
     """How a ring is named in the window."""
     if ring_id == DEFAULT_RING:
         return "Main ring"
+    if ring_id == MEDIA_RING:
+        return "Media controls"
     return ring_id.replace("-", " ").replace("_", " ").capitalize() + " ring"
 
 
@@ -340,6 +377,8 @@ __all__ = [
     "APP_RINGS_SECTION",
     "DEFAULT_RING",
     "MEDIA_ACTIONS",
+    "MEDIA_RING",
+    "MEDIA_STYLE",
     "Ring",
     "SettingsDoc",
     "Slot",

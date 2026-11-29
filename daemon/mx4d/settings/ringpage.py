@@ -8,7 +8,7 @@ from gi.repository import Gdk, Gtk, Pango
 
 from . import dialogs
 from .context import Context
-from .defaults import builtin_ring
+from .defaults import builtin_ring, media_ring
 from .icontint import parse_color
 from .model import (
     ACTION_APP,
@@ -18,6 +18,7 @@ from .model import (
     ACTION_SUBMENU,
     DEFAULT_RING,
     MEDIA_ACTIONS,
+    MEDIA_RING,
     Ring,
     Slot,
     app_command,
@@ -40,12 +41,15 @@ KIND_LABELS = (
 HINTS = {
     ACTION_APP: "Picked from your app menu, so there is no command to type.",
     ACTION_SHORTCUT: "Sent to the app once the ring has closed.",
-    ACTION_MEDIA: "Controls whatever is playing, even when it is not focused.",
+    ACTION_MEDIA: "Controls whatever is playing, even when it is not focused. "
+    "The media controls ring stays open between actions.",
     ACTION_COMMAND: "Runs without a shell: quotes group words, nothing else is "
     "special.",
     ACTION_SUBMENU: "Opens another ring; its center goes back.",
 }
 NEW_RING = "\x00new"
+# The Media slot's "all media controls" choice: opens the Media controls ring.
+MEDIA_ALL = "\x00ring"
 
 
 class RingPage(Gtk.Box):
@@ -259,6 +263,7 @@ class RingPage(Gtk.Box):
         self.detail.add_named(box, ACTION_SHORTCUT)
         # Media
         self.media_combo = Gtk.ComboBoxText()
+        self.media_combo.append(MEDIA_ALL, "All media controls (a ring)")
         for key, text in MEDIA_ACTIONS.items():
             self.media_combo.append(key, text)
         self.media_combo.connect("changed", self._on_media)
@@ -292,11 +297,18 @@ class RingPage(Gtk.Box):
         doc = self.ctx.doc
         self.ring_id = ring_id if doc.has_ring(ring_id) else DEFAULT_RING
         self.ring = doc.ring(self.ring_id)
+        has_icon = Gtk.IconTheme.get_default().has_icon
         if self.ring_id == DEFAULT_RING and not self.ring.slots:
             # Nothing configured yet: start from the ring the overlay shows.
-            self.ring = builtin_ring(has_icon=Gtk.IconTheme.get_default().has_icon)
+            self.ring = builtin_ring(has_icon=has_icon)
+        elif self.ring_id == MEDIA_RING and not self.ring.slots:
+            self.ring = media_ring(has_icon=has_icon)
         self._fill_ring_combo()
-        self.delete_ring_button.set_sensitive(self.ring_id != DEFAULT_RING)
+        # The media ring cannot be deleted, only reset to the built-in one.
+        self.delete_ring_button.set_sensitive(
+            self.ring_id != DEFAULT_RING
+            and (self.ring_id != MEDIA_RING or doc.has_section(MEDIA_RING))
+        )
         self._load_look()
         self._fill_slots()
         self._select(1 if self.ring.slots else 0)
@@ -325,7 +337,10 @@ class RingPage(Gtk.Box):
         if self.ring_id == DEFAULT_RING:
             return
         apps = self.ctx.doc.apps_using(self.ring_id)
-        text = "Delete the %s?" % self.ctx.ring_label(self.ring_id)
+        media = self.ring_id == MEDIA_RING
+        text = ("Reset the %s?" if media else "Delete the %s?") % self.ctx.ring_label(
+            self.ring_id
+        )
         dialog = Gtk.MessageDialog(
             transient_for=self.get_toplevel(),
             modal=True,
@@ -333,13 +348,18 @@ class RingPage(Gtk.Box):
             buttons=Gtk.ButtonsType.NONE,
             text=text,
         )
-        dialog.format_secondary_text(
-            "Apps that use it go back to the main ring."
-            if apps
-            else "Slots that open it as a submenu will do nothing."
-        )
+        if media:
+            secondary = "It goes back to the built-in media controls."
+        elif apps:
+            secondary = "Apps that use it go back to the main ring."
+        else:
+            secondary = "Slots that open it as a submenu will do nothing."
+        dialog.format_secondary_text(secondary)
         dialog.add_buttons(
-            "Cancel", Gtk.ResponseType.CANCEL, "Delete", Gtk.ResponseType.OK
+            "Cancel",
+            Gtk.ResponseType.CANCEL,
+            "Reset" if media else "Delete",
+            Gtk.ResponseType.OK,
         )
         dialog.get_widget_for_response(
             Gtk.ResponseType.OK
@@ -347,9 +367,10 @@ class RingPage(Gtk.Box):
         if dialog.run() == Gtk.ResponseType.OK:
             self.ctx.doc.delete_ring(self.ring_id)
             self.ctx.changed()
-            self.ring_id = DEFAULT_RING
+            # A reset media ring stays on screen, now the built-in one.
+            self.ring_id = MEDIA_RING if media else DEFAULT_RING
             self.ctx.rings_changed()
-            self.show_ring(DEFAULT_RING)
+            self.show_ring(self.ring_id)
         dialog.destroy()
 
     def _on_try(self, *_args) -> None:
@@ -520,8 +541,11 @@ class RingPage(Gtk.Box):
 
     def _kind(self, slot: Slot) -> str:
         """The action as the editor shows it: a command that just starts an
-        installed app (``kitty``, a flatpak launcher) counts as Open app."""
+        installed app (``kitty``, a flatpak launcher) counts as Open app, and
+        opening the Media controls ring counts as Media."""
         kind = slot.action
+        if kind == ACTION_SUBMENU and slot.submenu.strip() == MEDIA_RING:
+            return ACTION_MEDIA
         if kind == ACTION_COMMAND and slot.command.strip():
             if self.ctx.apps.for_command(slot.command) is not None:
                 return ACTION_APP
@@ -548,9 +572,12 @@ class RingPage(Gtk.Box):
         self.app_name.set_text(app.name if app else (slot.command or "No app chosen"))
         keys = shortcut_of(slot.command) if kind == ACTION_SHORTCUT else ""
         self.keys_label.set_text(shortcut_label(keys) if keys else "Not set")
-        self.media_combo.set_active_id(
-            media_of(slot.command) if kind == ACTION_MEDIA else "play-pause"
-        )
+        if slot.submenu.strip() == MEDIA_RING:
+            self.media_combo.set_active_id(MEDIA_ALL)
+        else:
+            self.media_combo.set_active_id(
+                media_of(slot.command) if kind == ACTION_MEDIA else "play-pause"
+            )
         if self.command_entry.get_text() != slot.command:
             self.command_entry.set_text(slot.command if kind == ACTION_COMMAND else "")
         self.submenu_combo.remove_all()
@@ -601,7 +628,15 @@ class RingPage(Gtk.Box):
         elif kind == ACTION_SHORTCUT:
             ok = self._record()
         elif kind == ACTION_MEDIA:
-            slot.command = media_command("play-pause")
+            # All of them by default: the Media controls ring.
+            slot.command = ""
+            slot.submenu = MEDIA_RING
+            if slot.label in ("", "New slot", "Custom") or slot.label.startswith(
+                "Slot "
+            ):
+                slot.label = "Media"
+            if slot.icon in ("list-add", "application-x-executable"):
+                slot.icon = "applications-multimedia"
         elif kind == ACTION_COMMAND:
             slot.command = ""
         elif kind == ACTION_SUBMENU:
@@ -650,9 +685,14 @@ class RingPage(Gtk.Box):
         return True
 
     def _on_media(self, combo) -> None:
-        if self._updating or combo.get_active_id() is None:
+        action = combo.get_active_id()
+        if self._updating or action is None:
             return
-        self._current().command = media_command(combo.get_active_id())
+        slot = self._current()
+        if action == MEDIA_ALL:
+            slot.command, slot.submenu = "", MEDIA_RING
+        else:
+            slot.command, slot.submenu = media_command(action), ""
         self._commit()
 
     def _on_command(self, entry) -> None:

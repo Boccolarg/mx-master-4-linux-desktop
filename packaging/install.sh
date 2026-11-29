@@ -162,10 +162,13 @@ log "installed ${DESKTOP_DST}"
 install -Dm755 "${SCRIPT_DIR}/bin/mx4-show" "${BIN_DIR}/mx4-show"
 log "installed ${BIN_DIR}/mx4-show"
 
-# mx4-playpause: toggle play/pause on the active MPRIS player (browser video,
-# music) without playerctl — for a radial "Play / Pause" segment or a hotkey.
-install -Dm755 "${SCRIPT_DIR}/bin/mx4-playpause" "${BIN_DIR}/mx4-playpause"
-log "installed ${BIN_DIR}/mx4-playpause"
+# mx4-media: media actions (play/pause, skip, seek, volume, show the player)
+# without playerctl, for media slots and hotkeys. mx4-playpause is its older
+# name, kept for existing rings.
+for helper in mx4-media mx4-playpause; do
+    install -Dm755 "${SCRIPT_DIR}/bin/${helper}" "${BIN_DIR}/${helper}"
+    log "installed ${BIN_DIR}/${helper}"
+done
 
 # mx4-keys: send a keyboard shortcut to the app under the ring (for per-app
 # rings, e.g. "mx4-keys ctrl+shift+p" in an editor's ring). Needs xdotool.

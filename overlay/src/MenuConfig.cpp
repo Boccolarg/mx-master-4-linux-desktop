@@ -22,7 +22,28 @@ QStringList splitCommand(const QString &command)
     return QProcess::splitCommand(trimmed);
 }
 
+// A command item made from a built-in slot (or a submenu, when it has one).
+MenuItem itemFromSlot(const defaults::Slot &slot)
+{
+    MenuItem item {slot.id, slot.label, slot.icon,
+        slot.argv.isEmpty() ? QStringLiteral("noop")
+                            : QStringLiteral("command"),
+        slot.argv};
+    if (!slot.submenu.isEmpty()) {
+        item.actionType = QStringLiteral("submenu");
+        item.submenuId = slot.submenu;
+        item.argv = {};
+    }
+    item.mediaVerb = defaults::mediaVerb(item.argv);
+    return item;
+}
+
 } // namespace
+
+bool MenuConfig::isMediaRing() const
+{
+    return m_style == QLatin1String(defaults::kMediaStyle);
+}
 
 MenuConfig::MenuConfig(const QString &menuId)
     : m_menuId(menuId)
@@ -52,15 +73,22 @@ void MenuConfig::loadBuiltinDefault()
     // on the same ring (see common/DesktopDefaults.h). The first slot is the
     // desktop's application menu or launcher, so the ring always includes it.
     const defaults::Environment env;
-    const defaults::Slot center = defaults::taskManagerCenter(env);
-    m_center = MenuItem {center.id, center.label, center.icon,
-        QStringLiteral("command"), center.argv};
+    m_style.clear();
+    m_center = itemFromSlot(defaults::taskManagerCenter(env));
     m_segments.clear();
     for (const defaults::Slot &slot : defaults::builtinRing(env)) {
-        m_segments.push_back(MenuItem {slot.id, slot.label, slot.icon,
-            slot.argv.isEmpty() ? QStringLiteral("noop")
-                                : QStringLiteral("command"),
-            slot.argv});
+        m_segments.push_back(itemFromSlot(slot));
+    }
+}
+
+void MenuConfig::loadBuiltinMedia()
+{
+    const defaults::Environment env;
+    m_style = QString::fromLatin1(defaults::kMediaStyle);
+    m_center = itemFromSlot(defaults::mediaCenter());
+    m_segments.clear();
+    for (const defaults::Slot &slot : defaults::mediaRing(env)) {
+        m_segments.push_back(itemFromSlot(slot));
     }
 }
 
@@ -76,6 +104,13 @@ bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
         return ini.value(groupName, key, fallback);
     };
     const int count = value(QStringLiteral("count"), 0).toInt();
+    // [radial:media] is a media ring unless its "style" key says otherwise.
+    const bool mediaId = m_menuId == QLatin1String(defaults::kMediaRing);
+    m_style = value(QStringLiteral("style"),
+        mediaId ? QString::fromLatin1(defaults::kMediaStyle) : QString())
+                  .toString()
+                  .trimmed()
+                  .toLower();
 
     // Center: defaults to auto-detected task manager so the contract
     // (center == task manager) holds even if config omits the center. A
@@ -99,6 +134,7 @@ bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
         m_center.submenuId = centerSubmenu;
         m_center.argv = {};
     }
+    m_center.mediaVerb = defaults::mediaVerb(m_center.argv);
 
     m_segments.clear();
     for (int i = 1; i <= count; ++i) {
@@ -122,6 +158,7 @@ bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
             item.submenuId = sub;
             item.argv = {};
         }
+        item.mediaVerb = defaults::mediaVerb(item.argv);
         m_segments.push_back(item);
     }
 
@@ -129,8 +166,14 @@ bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
         // Config had a center but no segments: keep the default ring so the
         // menu is still useful.
         const MenuItem keepCenter = m_center;
-        loadBuiltinDefault();
+        const QString keepStyle = m_style;
+        if (m_menuId == QLatin1String(defaults::kMediaRing)) {
+            loadBuiltinMedia();
+        } else {
+            loadBuiltinDefault();
+        }
         m_center = keepCenter;
+        m_style = keepStyle;
     }
     return true;
 }
@@ -138,19 +181,30 @@ bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
 void MenuConfig::loadFromIniOrDefault()
 {
     const QString path = configPath();
+    const bool media = m_menuId == QLatin1String(defaults::kMediaRing);
     if (!QFileInfo::exists(path)) {
-        loadBuiltinDefault();
+        if (media) {
+            loadBuiltinMedia();
+        } else {
+            loadBuiltinDefault();
+        }
         return;
     }
 
     const RawIni ini = RawIni::load(path);
 
     // A non-"default" menu id selects [radial:<id>] first; "default" (or a
-    // missing per-id section) falls back to [radial], then the built-in default.
+    // missing per-id section) falls back to [radial], then the built-in
+    // default. "media" without a section of its own is the built-in Media
+    // controls ring.
     if (!m_menuId.isEmpty() && m_menuId != QLatin1String("default")) {
         const QString idGroup =
             QStringLiteral("radial:") + m_menuId;
         if (loadFromGroup(ini, idGroup)) {
+            return;
+        }
+        if (media) {
+            loadBuiltinMedia();
             return;
         }
     }

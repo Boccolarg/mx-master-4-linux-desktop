@@ -91,7 +91,7 @@ reproducible.
   manual `delete`); a raw pointer that is *not* owned is commented `// not owned`.
   Every class header's Doxygen block states its ownership and threading model.
 - **Named constants, not literals:** `constexpr char kBusName[] = "…"`,
-  `constexpr int kOverlaySize = 520`. D-Bus names/paths/interfaces are defined
+  `constexpr int kOverlaySize = 600`. D-Bus names/paths/interfaces are defined
   once.
 - **Logging:** one `Q_LOGGING_CATEGORY` per file (`mx4.<area>`); no stray
   `qDebug`.

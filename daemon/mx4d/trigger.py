@@ -123,7 +123,7 @@ def build_set_cid_reporting_params(cid: int, divert: bool) -> list[int]:
     """
     # Update divert and raw-XY together. Raw-XY ("Mouse Gestures" mode) makes the
     # firmware report sensor movement while the panel is held, which drives
-    # flick-to-pick and seek-scrub without needing Solaar.
+    # flick-to-pick without needing Solaar.
     flags = _FLAG_DIVERT_VALID | _FLAG_RAW_XY_VALID
     if divert:
         flags |= _FLAG_DIVERT | _FLAG_RAW_XY

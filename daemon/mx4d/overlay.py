@@ -28,9 +28,8 @@ only)::
     method   : Show(s menuId), Hide()
     method   : ShowFlickRing(s menuId)        -- open the ring in flick mode
     method   : SetFlickVector(i dx, i dy)     -- highlight the segment at that angle
+    method   : BeginFlick()                   -- steer the ring already shown
     method   : CommitFlick()                  -- activate the highlighted segment
-    method   : ScrubSeek(i dx)                -- preview-seek by a horizontal slide
-    method   : CommitSeek()                   -- apply the previewed seek position
 """
 
 from __future__ import annotations
@@ -101,7 +100,7 @@ class OverlayController:
                 logger.debug("could not subscribe to overlay Dismissed", exc_info=True)
 
         # The action to run once the overlay's name is available (a 0-arg
-        # callable: Show(menu) or ShowMedia). Set while a launch/wait is in
+        # callable: Show(menu) or ShowFlickRing(menu)). Set while a launch/wait is in
         # flight; consumed (cleared) when it fires.
         self._pending: Optional[Callable[[], None]] = None
         # True between spawning the process and either calling Show or timing
@@ -160,25 +159,6 @@ class OverlayController:
             return True
         return self._launch_and_wait()
 
-    def show_media(self) -> bool:
-        """Ensure the overlay is up and show the MPRIS media panel (async).
-
-        Mirrors :meth:`show_menu` but raises the media-controls panel instead of
-        a radial ring. Never blocks; returns whether the request was dispatched
-        or queued behind a lazy launch.
-        """
-        if self._bus is None:
-            logger.warning("no session bus; cannot show media panel")
-            return False
-        if self._overlay_running():
-            self._call_show_media()
-            return True
-        self._pending = self._call_show_media
-        if self._launching:
-            logger.debug("overlay launch already in flight; updated pending action")
-            return True
-        return self._launch_and_wait()
-
     def show_flick_ring(self, menu_id: Optional[str] = None) -> bool:
         """Ensure the overlay is up and open the ring in flick mode (async).
 
@@ -212,13 +192,9 @@ class OverlayController:
         """Activate the currently flick-highlighted segment and dismiss."""
         self._call_method("CommitFlick")
 
-    def scrub_seek(self, dx: int) -> None:
-        """Preview-seek the media panel by a horizontal slide of ``dx`` units."""
-        self._call_method("ScrubSeek", int(dx))
-
-    def commit_seek(self) -> None:
-        """Apply the previewed media seek position (the actual MPRIS SetPosition)."""
-        self._call_method("CommitSeek")
+    def begin_flick(self) -> None:
+        """Steer the ring already shown (a hold opened it, then the thumb slid)."""
+        self._call_method("BeginFlick")
 
     def hide(self) -> None:
         """Ask the overlay to hide (no-op if it is not running)."""
@@ -400,7 +376,7 @@ class OverlayController:
                 self._pending = None
                 self._launching = False
                 self._wait_source = 0
-                # Run the queued action (Show(menu) or ShowMedia); default to the
+                # Run the queued action (Show / ShowFlickRing); default to the
                 # default menu if somehow nothing was queued.
                 (pending or (lambda: self._call_show(self._default_menu)))()
                 return False  # stop the timer
@@ -432,16 +408,6 @@ class OverlayController:
             self._iface = None
             logger.exception("overlay Show(%s) failed", menu_id)
 
-    def _call_show_media(self) -> None:
-        """Call ``Overlay.ShowMedia()`` async (fire-and-forget, never blocks)."""
-        try:
-            iface = self._overlay_iface()
-            iface.ShowMedia(ignore_reply=True)
-            logger.info("overlay ShowMedia() dispatched")
-        except Exception:  # noqa: BLE001 - overlay control is best-effort
-            self._iface = None
-            logger.exception("overlay ShowMedia() failed")
-
     def _call_show_flick(self, menu_id: str) -> None:
         """Call ``Overlay.ShowFlickRing(menu_id)`` async (fire-and-forget)."""
         try:
@@ -455,9 +421,9 @@ class OverlayController:
     def _call_method(self, name: str, *args: object) -> None:
         """Call a fire-and-forget overlay method IF the overlay is running.
 
-        Used for the high-rate flick/scrub updates (SetFlickVector / ScrubSeek)
-        and their commits: there is no point launching the overlay for these —
-        they only make sense once a ring/media panel is already up — so they are
+        Used for the high-rate flick updates (SetFlickVector), BeginFlick and
+        the commit: there is no point launching the overlay for these — they
+        only make sense once a ring is already up — so they are
         silently dropped when the name is absent. Never blocks, never raises.
         """
         if self._bus is None or not self._overlay_running():

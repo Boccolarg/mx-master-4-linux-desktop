@@ -1,4 +1,4 @@
-"""State-machine tests for the daemon's tap / hold / flick / seek-scrub gesture.
+"""State-machine tests for the daemon's tap / hold / flick gesture.
 
 These exercise :class:`mx4d.daemon.Mx4Daemon`'s trigger handlers directly with a
 recording fake overlay. The handlers marshal overlay work onto the GLib mainloop
@@ -26,10 +26,6 @@ class FakeOverlay:
         self.calls.append(("show_menu", menu))
         return True
 
-    def show_media(self) -> bool:
-        self.calls.append(("show_media",))
-        return True
-
     def show_flick_ring(self, menu=None) -> bool:
         self.calls.append(("show_flick_ring", menu))
         return True
@@ -37,14 +33,11 @@ class FakeOverlay:
     def set_flick_vector(self, dx, dy) -> None:
         self.calls.append(("set_flick_vector", dx, dy))
 
+    def begin_flick(self) -> None:
+        self.calls.append(("begin_flick",))
+
     def commit_flick(self) -> None:
         self.calls.append(("commit_flick",))
-
-    def scrub_seek(self, dx) -> None:
-        self.calls.append(("scrub_seek", dx))
-
-    def commit_seek(self) -> None:
-        self.calls.append(("commit_seek",))
 
     def hide(self) -> None:
         self.calls.append(("hide",))
@@ -87,12 +80,33 @@ def test_quick_tap_opens_ring(daemon):
     assert d._press_mode == "idle"
 
 
-def test_hold_opens_media_then_release_without_slide(daemon):
+def test_hold_opens_media_ring_then_release_without_slide(daemon):
     d, overlay = daemon
     d._on_trigger_press(CID)
-    d._on_trigger_hold(CID)  # hold timer fired -> media
+    d._on_trigger_hold(CID)  # hold timer fired -> the hold ring
     d._on_trigger_release(CID)
-    assert overlay.names() == ["show_media"]  # no commit_seek (no slide)
+    # The built-in Media controls ring; no commit (no slide), so it stays up.
+    assert overlay.calls == [("show_menu", "media")]
+    assert d._overlay_visible
+
+
+def test_hold_opens_the_configured_ring(daemon):
+    d, overlay = daemon
+    d.config.trigger_hold_menu = "default"
+    d._on_trigger_press(CID)
+    d._on_trigger_hold(CID)
+    d._on_trigger_release(CID)
+    assert overlay.calls == [("show_menu", "default")]
+
+
+def test_hold_again_dismisses(daemon):
+    d, overlay = daemon
+    d._overlay_visible = True  # a ring is up
+    d._on_trigger_press(CID)
+    d._on_trigger_hold(CID)
+    _drop_then(d, 300, 0)  # a slide during a dismissing hold steers nothing
+    d._on_trigger_release(CID)
+    assert overlay.names() == ["hide"]
 
 
 def test_slide_while_pressed_promotes_to_flick(daemon):
@@ -125,17 +139,32 @@ def test_small_wobble_stays_a_tap(daemon):
     assert overlay.names() == ["show_menu"]
 
 
-def test_slide_in_media_mode_scrubs_and_commits(daemon):
+def test_slide_after_hold_steers_the_held_ring(daemon):
     d, overlay = daemon
     d._on_trigger_press(CID)
-    d._on_trigger_hold(CID)  # -> media, mode MEDIA
-    assert d._press_mode == "media"
-    _drop_then(d, 300, 0)  # horizontal slide -> scrub
+    d._on_trigger_hold(CID)  # -> the media ring, mode HOLD
+    assert d._press_mode == "hold"
+    _drop_then(d, 300, 0)  # slide right past the start threshold
+    assert d._press_mode == "flick"
+    d._on_trigger_raw_xy(20, 0)  # streams the vector to the same ring
     d._on_trigger_release(CID)
     names = overlay.names()
-    assert names[0] == "show_media"
-    assert ("scrub_seek", 300) in overlay.calls
-    assert names[-1] == "commit_seek"
+    assert names[0] == "show_menu"
+    assert names[1] == "begin_flick"  # steer in place, no second ring
+    assert "show_flick_ring" not in names
+    assert "set_flick_vector" in names
+    assert names[-1] == "commit_flick"
+    # A media pick keeps the ring open: visibility follows Dismissed only.
+    assert d._overlay_visible
+
+
+def test_small_slide_after_hold_does_not_steer(daemon):
+    d, overlay = daemon
+    d._on_trigger_press(CID)
+    d._on_trigger_hold(CID)
+    _drop_then(d, 40, 30)  # under flick_start
+    d._on_trigger_release(CID)
+    assert overlay.names() == ["show_menu"]
 
 
 def test_flick_disabled_keeps_pure_tap_hold(daemon):

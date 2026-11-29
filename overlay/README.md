@@ -52,15 +52,14 @@ The overlay **exports**:
 | bus name | `dev.usidiamond.mx4.Overlay` |
 | object | `/dev/usidiamond/mx4/Overlay` |
 | interface | `dev.usidiamond.mx4.Overlay` |
-| methods | `Show(s menuId)`, `Hide()`, `ShowMedia()`, `ShowFlickRing(s menuId)`, `SetFlickVector(i dx, i dy)`, `CommitFlick()`, `ScrubSeek(i dx)`, `CommitSeek()`, `Commit(s actionId)->b`, `Activate(i index)->b` |
+| methods | `Show(s menuId)`, `Hide()`, `ShowFlickRing(s menuId)`, `BeginFlick()`, `SetFlickVector(i dx, i dy)`, `CommitFlick()`, `Commit(s actionId)->b`, `Activate(i index)->b` |
 | signals | `ActionChosen(s actionId)`, `Dismissed()` |
 
-`ShowMedia` raises the MPRIS media panel instead of a radial ring.
 `ShowFlickRing`/`SetFlickVector`/`CommitFlick` drive the thumb-slide
 flick-to-pick gesture (open in flick mode, highlight by slide direction,
-commit + dismiss); `ScrubSeek`/`CommitSeek` drive media seek-scrub (preview a
-seek by net horizontal slide, then apply it). The daemon calls these while the
-panel/trigger is held — see [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
+commit); `BeginFlick` steers a ring that is already shown (a hold opened it,
+then the thumb slid). The daemon calls these while the panel is held — see
+[`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).
 `Dismissed` fires whenever the overlay closes (commit, cancel, or an external
 `Hide`), so the daemon can track visibility for press-again-to-dismiss.
 
@@ -129,12 +128,22 @@ The built-in ring (shown until you configure one) is desktop-aware too, from
 |---|---|---|---|
 | Applications | menu (Super, via `xdotool`) | `krunner` | `rofi`, `ulauncher`, … |
 | Next desktop | `org.Cinnamon.switchWorkspaceRight` | KWin `nextDesktop` | `xdotool set_desktop --relative 1` |
-| Play / Pause | `mx4-playpause` | `mx4-playpause` | `mx4-playpause` |
+| Media | opens the Media controls ring | same | same |
 | Lock Screen | `cinnamon-screensaver-command --lock` | `loginctl lock-session` | `loginctl lock-session` |
 | Terminal | `x-terminal-emulator` | `x-terminal-emulator`, `konsole` | `x-terminal-emulator`, … |
 
-Each is the first one installed, falling back down the list (`playerctl
-play-pause` when `mx4-playpause` is missing, `xterm` as the last terminal).
+Each is the first one installed, falling back down the list (`xterm` as the
+last terminal).
+
+**Media rings.** `Show("media")`, or a slot with `submenu=media`, opens
+`[radial:media]`, or the built-in Media controls ring (`mediaRing()` in
+`common/DesktopDefaults.h`) when that section is absent. A ring with
+`style=media` (the media id implies it) draws the playing track above the ring,
+the cover in the hub and a volume gauge around it; the wheel sets the volume,
+the thumb wheel seeks, and right-click / Backspace goes back. Its slots whose
+command is `mx4-media <action>` (or the older `mx4-playpause`) run inside the
+overlay — MPRIS through `MprisController`, volume through `VolumeController`
+(`wpctl`, else `pactl`) — and keep the ring open, except `raise`.
 
 Action launching uses `QProcess` with an **argv list** (quote-aware split) —
 there is **no shell**, so menu labels/commands cannot inject.
@@ -179,13 +188,14 @@ plugin (the Kando approach); that is deliberately out of scope for v1.
 - `src/MenuConfig.{h,cpp}` — INI loader + built-in default + task-mgr detection.
 - `src/PlatformWindow.{h,cpp}` — Wayland LayerShellQt vs X11 cursor placement.
 - `src/OverlayService.{h,cpp}` — the D-Bus surface: radial menu
-  (`Show`/`Hide`/`Commit`/`Activate`/`ActionChosen`), media panel (`ShowMedia`),
-  flick-to-pick + seek-scrub (`ShowFlickRing`/`SetFlickVector`/`CommitFlick`/
-  `ScrubSeek`/`CommitSeek`), and `Dismissed`.
-- `src/MprisController.{h,cpp}` — MPRIS2 client backing the media panel: finds
+  (`Show`/`Hide`/`Commit`/`Activate`/`ActionChosen`), flick-to-pick
+  (`ShowFlickRing`/`BeginFlick`/`SetFlickVector`/`CommitFlick`), and
+  `Dismissed`.
+- `src/MprisController.{h,cpp}` — MPRIS2 client backing the media ring: finds
   the active `org.mpris.MediaPlayer2.*` player, exposes its metadata/playback
-  state/position to QML, drives play-pause/next/previous/seek.
+  state/position and its name and icon to QML, drives
+  play-pause/next/previous/seek/raise.
+- `src/VolumeController.{h,cpp}` — the default output's volume and mute for the
+  media ring's gauge, through `wpctl` or `pactl`.
 - `qml/RadialMenu.qml`, `qml/Segment.qml` — the GPU-drawn ring (Shape +
   PathAngleArc), center hub, highlight, animations, pointer/keyboard input.
-- `qml/MediaPanel.qml` — the press-and-hold media-controls panel (art, title/
-  artist, transport buttons, seek bar with thumb seek-scrub).

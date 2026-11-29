@@ -82,7 +82,7 @@ int main(int argc, char **argv)
     const QSet<QString> mint
         = {"xdotool", "dbus-send", "cinnamon-screensaver-command",
             "x-terminal-emulator", "gnome-terminal", "gnome-system-monitor",
-            "plasma-systemmonitor", "ulauncher", "playerctl", "mx4-playpause"};
+            "plasma-systemmonitor", "ulauncher", "playerctl"};
     const Environment cinnamon = fakeEnv(
         Desktop::Cinnamon, mint, {"app-launcher", "workspace-switcher"});
     const QVector<Slot> cRing = builtinRing(cinnamon);
@@ -99,8 +99,9 @@ int main(int argc, char **argv)
         "cinnamon-screensaver-command --lock");
     check("cinnamon terminal", slotCommand(cRing, "terminal"),
         "x-terminal-emulator");
-    check(
-        "play/pause helper", slotCommand(cRing, "playpause"), "mx4-playpause");
+    check("media slot opens the media ring",
+        slotField(cRing, "media", &Slot::submenu), "media");
+    check("media slot runs nothing", slotCommand(cRing, "media"), "");
     check("menu icon from theme", slotField(cRing, "appmenu", &Slot::icon),
         "app-launcher");
     check("workspace icon from theme",
@@ -133,8 +134,6 @@ int main(int argc, char **argv)
         "Next Desktop");
     check("plasma lock", slotCommand(pRing, "lock"), "loginctl lock-session");
     check("plasma terminal", slotCommand(pRing, "terminal"), "konsole");
-    check("playerctl without the helper", slotCommand(pRing, "playpause"),
-        "playerctl play-pause");
 
     // Another X11 desktop: EWMH workspace switch, generic tools.
     const QVector<Slot> oRing
@@ -150,6 +149,36 @@ int main(int argc, char **argv)
         taskManager(fakeEnv(Desktop::Other, {})).join(' '), "xterm -e htop");
     check("bare menu falls back to a terminal", slotCommand(bare, "appmenu"),
         "xterm");
+
+    // Media actions: what the helper runs, and the built-in Media controls
+    // ring.
+    check("media verb", mediaVerb({"mx4-media", "volume-up"}), "volume-up");
+    check("bare helper plays or pauses",
+        mediaVerb({"/home/u/.local/bin/mx4-playpause"}), "play-pause");
+    check("old next", mediaVerb({"mx4-playpause", "next"}), "next");
+    check("alias prev", mediaVerb({"mx4-media", "prev"}), "previous");
+    check("alias toggle", mediaVerb({"mx4-media", "toggle"}), "play-pause");
+    check("unknown verb", mediaVerb({"mx4-media", "dance"}), "");
+    check("extra argument", mediaVerb({"mx4-media", "next", "now"}), "");
+    check("other program", mediaVerb({"playerctl", "next"}), "");
+    check("no command", mediaVerb({}), "");
+    const QVector<Slot> media
+        = mediaRing(fakeEnv(Desktop::Cinnamon, {}, {"go-jump"}));
+    QStringList verbs;
+    for (const Slot &slot : media) {
+        verbs << mediaVerb(slot.argv);
+    }
+    check("media ring order", verbs.join(' '),
+        "volume-up forward next mute volume-down raise previous rewind");
+    check("media center", mediaVerb(mediaCenter().argv), "play-pause");
+    check("player icon from theme", slotField(media, "player", &Slot::icon),
+        "go-jump");
+    QStringList all = verbs;
+    all << mediaVerb(mediaCenter().argv);
+    all.sort();
+    QStringList known = mediaVerbs();
+    known.sort();
+    check("media ring uses every action", all.join(' '), known.join(' '));
 
     // joinCommand round-trips through QProcess::splitCommand.
     const QStringList tricky

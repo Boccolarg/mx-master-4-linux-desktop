@@ -22,6 +22,7 @@
 #include "PlatformWindow.h"
 #include "RadialController.h"
 #include "RawIni.h"
+#include "VolumeController.h"
 
 Q_LOGGING_CATEGORY(lcMain, "mx4.main", QtInfoMsg)
 
@@ -29,9 +30,13 @@ using namespace mx4;
 
 namespace {
 
-constexpr int kOverlaySize = 520;  // square content size for the radial ring
-constexpr int kMediaWidth = 600;   // media-controls panel window size
-constexpr int kMediaHeight = 264;
+// Square window around the ring. The ring itself is 460 px across; the
+// margin holds a media ring's track line and volume gauge.
+constexpr int kOverlaySize = 600;
+
+// Media-ring actions run inside the overlay: seek step and volume step.
+constexpr qlonglong kSeekStepUs = 10LL * 1000 * 1000;
+constexpr int kVolumeStepPct = 5;
 
 // Serves freedesktop theme icons to QML as "image://theme/<icon-name>".
 // Falls back to a transparent pixmap when the icon is absent, so QML never
@@ -76,7 +81,7 @@ private:
 //                                      look)
 //   icons_follow_opacity = true|false  icons/labels fade with the ring, or
 //                                      stay fully opaque
-//   backdrop             = true|false  dim square behind the ring / media panel
+//   backdrop             = true|false  dim square behind the ring
 //   icon_color           = #rrggbb     paint flat (single-colour) icons in it;
 //                                      empty = as the icon theme draws them
 // Read on every show so edits apply without restarting the overlay.
@@ -122,9 +127,8 @@ void applyAppearance(QQuickView *view)
 
 // Build (or rebuild) the QQuickView for a fresh menu show. Returns a raw
 // pointer owned by the QObject tree (parented to app).
-QQuickView *makeView(QGuiApplication &app,
-                     RadialController *controller,
-                     PlatformWindow *platform)
+QQuickView *makeView(QGuiApplication &app, RadialController *controller,
+    PlatformWindow *platform, MprisController *mpris, VolumeController *volume)
 {
     // QQuickView's parent must be a QWindow; we manage its lifetime explicitly
     // via deleteLater() on hide, so it takes no parent here (no leak).
@@ -139,6 +143,9 @@ QQuickView *makeView(QGuiApplication &app,
 
     view->rootContext()->setContextProperty(QStringLiteral("Radial"),
                                              controller);
+    // The playing track and the volume, drawn while a media ring is shown.
+    view->rootContext()->setContextProperty(QStringLiteral("Media"), mpris);
+    view->rootContext()->setContextProperty(QStringLiteral("Volume"), volume);
     applyAppearance(view);
 
     // Backend-appropriate frameless/translucent/top-most setup BEFORE loading
@@ -188,21 +195,67 @@ int main(int argc, char *argv[])
     auto *haptics = new DaemonHaptics(&app);
     auto *controller = new RadialController(haptics, &app);
     auto *platform = new PlatformWindow(&app);
-    auto *mpris = new MprisController(&app); // backs the press-and-hold panel
+    auto *mpris = new MprisController(&app);   // the media ring's track
+    auto *volume = new VolumeController(&app); // and its volume gauge
 
     // The currently-shown view (recreated per Show so the surface role is fresh
     // on Wayland). nullptr when hidden.
     QQuickView *view = nullptr;
 
-    // Helper to hide & destroy the current view (and stop the media poll).
-    auto hideView = [&view, mpris]() {
+    // Helper to hide & destroy the current view (and stop the media polls).
+    auto hideView = [&view, mpris, volume]() {
         if (view) {
             view->hide();
             view->deleteLater();
             view = nullptr;
         }
         mpris->suspend();
+        volume->suspend();
     };
+
+    // A media ring follows the player and the volume while it is shown. Queued,
+    // so the ring draws first and the (bounded, blocking) player scan follows.
+    QObject::connect(
+        controller, &RadialController::menuChanged, &app,
+        [&view, controller, mpris, volume]() {
+            if (view && controller->mediaMode()) {
+                mpris->refresh();
+                volume->refresh();
+            } else {
+                mpris->suspend();
+                volume->suspend();
+            }
+        },
+        Qt::QueuedConnection);
+
+    // Media actions picked in a media ring run here, not through the helper.
+    QObject::connect(controller, &RadialController::mediaActionRequested, &app,
+        [mpris, volume](const QString &verb) {
+            if (verb == QLatin1String("play-pause")) {
+                mpris->playPause();
+            } else if (verb == QLatin1String("next")) {
+                mpris->next();
+            } else if (verb == QLatin1String("previous")) {
+                mpris->previous();
+            } else if (verb == QLatin1String("forward")) {
+                mpris->seekBy(kSeekStepUs);
+            } else if (verb == QLatin1String("rewind")) {
+                mpris->seekBy(-kSeekStepUs);
+            } else if (verb == QLatin1String("volume-up")) {
+                volume->stepBy(kVolumeStepPct);
+            } else if (verb == QLatin1String("volume-down")) {
+                volume->stepBy(-kVolumeStepPct);
+            } else if (verb == QLatin1String("mute")) {
+                volume->toggleMute();
+            } else if (verb == QLatin1String("raise")) {
+                // A player that cannot raise itself is opened from its .desktop
+                // entry, which brings a running single-instance app forward.
+                if (!mpris->raise() && !mpris->desktopEntry().isEmpty()) {
+                    RadialController::startProgram(
+                        {QStringLiteral("gtk-launch"), mpris->desktopEntry()});
+                }
+            }
+        });
 
     // Helper to (re)show the menu for a given menu id (selects the config
     // section; empty/"default" -> [radial]).
@@ -214,38 +267,12 @@ int main(int argc, char *argv[])
         // menu id selects the [radial:<id>] section (falls back to [radial]).
         MenuConfig fresh(menuId.isEmpty() ? QStringLiteral("default") : menuId);
         controller->setMenu(fresh);
-        view = makeView(app, controller, platform);
+        view = makeView(app, controller, platform, mpris, volume);
         // Position (and bind to the cursor's screen) BEFORE show: an X11 WM maps
         // a Qt::Tool window at its own default first, and a post-map move is
         // unreliable / can leave the ring on the primary monitor. Placing it
         // pre-map lands it on the monitor the pointer is on.
         platform->positionForShow(view, QSize(kOverlaySize, kOverlaySize));
-        view->show();
-        view->requestActivate();
-    };
-
-    // Helper to (re)show the MPRIS media-controls panel (the hold target).
-    auto showMediaView = [&]() {
-        if (view) {
-            hideView();
-        }
-        mpris->refresh(); // re-scan players + read metadata before drawing
-        auto *v = new QQuickView();
-        v->setResizeMode(QQuickView::SizeRootObjectToView);
-        v->resize(kMediaWidth, kMediaHeight);
-        v->engine()->addImageProvider(
-            QStringLiteral("theme"), new ThemeIconProvider(iconTint()));
-        v->rootContext()->setContextProperty(QStringLiteral("Media"), mpris);
-        applyAppearance(v);
-        platform->configure(v, QSize(kMediaWidth, kMediaHeight));
-        v->setSource(QUrl(QStringLiteral("qrc:/qml/MediaPanel.qml")));
-        if (v->status() == QQuickView::Error) {
-            for (const auto &e : v->errors()) {
-                qCCritical(lcMain) << "QML error:" << e.toString();
-            }
-        }
-        view = v;
-        platform->positionForShow(view, QSize(kMediaWidth, kMediaHeight));
         view->show();
         view->requestActivate();
     };
@@ -266,30 +293,16 @@ int main(int argc, char *argv[])
         }
     });
 
-    // media panel -> same dismiss path (Escape / click-outside / close button).
-    QObject::connect(mpris, &MprisController::dismissRequested,
-                     &app, [&]() {
-        hideView();
-        if (service) {
-            service->notifyDismissed();
-        }
-        if (demo) {
-            QTimer::singleShot(120, &app, &QGuiApplication::quit);
-        }
-    });
-
     // --- D-Bus Overlay service (skipped in demo for standalone runnability) -
     if (!demo) {
         service = new OverlayService(&app);
 
-        QObject::connect(service, &OverlayService::showRequested,
-                         &app, [&](const QString &menuId) {
-                             // An empty menu id from the bus falls back to the
-                             // CLI default (--menu), then to [radial].
-                             showView(menuId.isEmpty() ? cliMenuId : menuId);
-                         });
-        QObject::connect(service, &OverlayService::showMediaRequested,
-                         &app, [&]() { showMediaView(); });
+        QObject::connect(service, &OverlayService::showRequested, &app,
+            [&](const QString &menuId) {
+                // An empty menu id from the bus falls back to the
+                // CLI default (--menu), then to [radial].
+                showView(menuId.isEmpty() ? cliMenuId : menuId);
+            });
         QObject::connect(service, &OverlayService::hideRequested,
                          &app, [&]() {
                              hideView();
@@ -303,16 +316,17 @@ int main(int argc, char *argv[])
                              showView(menuId.isEmpty() ? cliMenuId : menuId);
                              controller->beginFlick();
                          });
+        // A hold opened a ring and then slid: steer that ring in place.
+        QObject::connect(
+            service, &OverlayService::beginFlickRequested, &app, [&]() {
+                if (view) {
+                    controller->beginFlick();
+                }
+            });
         QObject::connect(service, &OverlayService::flickVectorChanged,
                          controller, &RadialController::setFlickVector);
         QObject::connect(service, &OverlayService::flickCommitRequested,
-                         controller, &RadialController::commitFlick);
-        // Seek-scrub on the media panel (the hold target): a horizontal slide
-        // previews a seek; release commits it.
-        QObject::connect(service, &OverlayService::scrubRequested,
-                         mpris, &MprisController::scrubBy);
-        QObject::connect(service, &OverlayService::scrubCommitRequested,
-                         mpris, &MprisController::commitScrub);
+            controller, &RadialController::commitFlick);
 
         // Programmatic Commit/Activate: ensure the menu is loaded (show it if
         // hidden, so the controller holds the right segments), then drive the

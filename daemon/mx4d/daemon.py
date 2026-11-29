@@ -32,7 +32,13 @@ from typing import Optional
 
 from . import config as config_mod
 from .activeapp import ActiveApp
-from .config import DIVERT_FALSE, AppRings, Mx4Config, load_config
+from .config import (
+    DIVERT_FALSE,
+    HOLD_MENU_DEFAULT,
+    AppRings,
+    Mx4Config,
+    load_config,
+)
 from .device import MX4Device, find_mx_master_4
 from .haptics import HapticEngine
 from .overlay import OverlayController
@@ -76,17 +82,18 @@ _STOP = object()
 
 # Per-press gesture mode (the "slide distinguishes" model). A press starts
 # PENDING; it resolves to FLICK the moment the thumb-slide crosses the start
-# threshold (-> ring, segment follows the slide), to MEDIA when the hold timer
-# fires first (-> media panel, later slides scrub the seek bar), or to neither
-# (a quick release is a plain tap). Touched on the HID reader / hold-timer
-# threads and the GLib mainloop; it is a single attribute written last-wins, and
-# every consumer re-reads it, so minor races resolve to one branch, never both.
+# threshold (-> ring, segment follows the slide), to HOLD when the hold timer
+# fires first (-> the hold ring; a slide past the threshold then steers it
+# like a flick), or to neither (a quick release is a plain tap). Touched on the
+# HID reader / hold-timer threads and the GLib mainloop; it is a single
+# attribute written last-wins, and every consumer re-reads it, so minor races
+# resolve to one branch, never both.
 _PRESS_IDLE = "idle"
 _PRESS_PENDING = "pending"
 _PRESS_FLICK = "flick"
-_PRESS_MEDIA = "media"
+_PRESS_HOLD = "hold"
 
-# Minimum wall-clock gap between flick/scrub vector updates pushed to the overlay
+# Minimum wall-clock gap between flick vector updates pushed to the overlay
 # (s). Raw-XY arrives far faster than the overlay needs to redraw; throttling
 # keeps the bus quiet (~40 Hz) without making the highlight feel laggy.
 _VECTOR_SEND_INTERVAL = 0.025
@@ -135,7 +142,7 @@ class Mx4Daemon:
         # Set when the device is detected to have gone away mid-run, so the
         # mainloop can shut down cleanly instead of becoming a no-op zombie.
         self._device_lost = threading.Event()
-        # Whether an overlay (ring or media panel) is currently up, so a second
+        # Whether an overlay (a ring) is currently up, so a second
         # thumb press toggles it closed. Set True when we Show; cleared on the
         # overlay's Dismissed signal (and when we ourselves Hide). Touched only
         # on the GLib mainloop, so no lock is needed.
@@ -485,8 +492,9 @@ class Mx4Daemon:
 
         Accumulates the net slide and advances the per-press state machine: in
         PENDING, crossing the start threshold promotes the press to FLICK and
-        opens the ring; in FLICK we stream the slide vector to the ring; in MEDIA
-        we stream it to the seek-scrub. Cheap, GIL-safe work only — every overlay
+        opens the ring; in HOLD it promotes it to FLICK on the ring the hold
+        opened; in FLICK we stream the slide vector to the ring. Cheap, GIL-safe
+        work only — every overlay
         call is marshalled to the mainloop. Fires solely when raw-XY reporting is
         enabled on the panel (the daemon does that when it captures it).
         """
@@ -512,17 +520,18 @@ class Mx4Daemon:
         from gi.repository import GLib
 
         mode = self._press_mode
-        if mode == _PRESS_PENDING:
+        if mode in (_PRESS_PENDING, _PRESS_HOLD):
             start = self.config.trigger_flick_start
             if self._flick_dx * self._flick_dx + self._flick_dy * self._flick_dy >= (
                 start * start
             ):
                 self._press_mode = _PRESS_FLICK
-                GLib.idle_add(self._begin_flick)
+                if mode == _PRESS_PENDING:
+                    GLib.idle_add(self._begin_flick)
+                else:
+                    GLib.idle_add(self._steer_hold_ring)
         elif mode == _PRESS_FLICK:
             self._maybe_send(self._send_flick_vector)
-        elif mode == _PRESS_MEDIA:
-            self._maybe_send(self._send_scrub)
 
     def _maybe_send(self, fn) -> None:
         """Marshal ``fn`` to the mainloop, throttled to _VECTOR_SEND_INTERVAL.
@@ -554,19 +563,19 @@ class Mx4Daemon:
         GLib.idle_add(self._gesture, "tap")
 
     def _on_trigger_hold(self, cid: int) -> None:
-        """A press-and-hold of the panel: toggle the hold overlay (media panel).
+        """A press-and-hold of the panel: toggle the hold ring.
 
         Suppressed when the press already became a flick (the ring is up and the
-        slide is steering it); otherwise we enter MEDIA mode so a subsequent slide
-        scrubs the seek bar.
+        slide is steering it); otherwise we enter HOLD mode so a slide that
+        follows steers the ring the hold opens.
         """
         if self._press_mode == _PRESS_FLICK:
             logger.debug("hold during flick -> ignored (ring already up)")
             return
         logger.info("Actions Ring held (CID 0x%04X)", cid)
-        # Mark MEDIA now (on the hold-timer thread) so a slide arriving before the
-        # mainloop opens the panel routes to scrub, not a late flick promotion.
-        self._press_mode = _PRESS_MEDIA
+        # Mark HOLD now (on the hold-timer thread) so a slide arriving before the
+        # mainloop opens the ring steers it instead of opening the tap ring.
+        self._press_mode = _PRESS_HOLD
         from gi.repository import GLib
 
         GLib.idle_add(self._gesture, "hold")
@@ -577,22 +586,23 @@ class Mx4Daemon:
         Runs on the GLib mainloop (serialized with the overlay's ``Dismissed``
         signal), so ``_overlay_visible`` needs no lock. A thumb press while an
         overlay is showing dismisses it — press-again-to-dismiss, for either
-        gesture and whichever overlay (ring or media panel) is up.
+        gesture and whichever ring is up.
         """
         if self._overlay_visible:
             logger.info("overlay already up -> dismiss")
             if self._overlay is not None:
                 self._overlay.hide()
             self._overlay_visible = False
-            # This press was a dismiss, not a media open: drop out of MEDIA so a
-            # slide during it does not scrub the (now closing) panel.
+            # This press was a dismiss: drop out of HOLD so a slide during it
+            # does not steer the (now closing) ring.
             self._press_mode = _PRESS_IDLE
             return False
         # Nothing up: buzz a confirm tick (off the mainloop) and open the
-        # per-gesture overlay. A hold raises the media panel; a tap the ring.
+        # per-gesture ring: the hold ring (Media controls by default) on a hold,
+        # the focused app's ring or the main ring on a tap.
         self._buzz_trigger()
         if kind == "hold":
-            self.show_media()
+            self.show_menu(self.config.trigger_hold_menu or HOLD_MENU_DEFAULT)
         else:
             self.show_menu(self.ring_for_trigger())
         return False
@@ -652,22 +662,11 @@ class Mx4Daemon:
             self._overlay_visible = True
         return ok
 
-    def show_media(self) -> bool:
-        """Raise the MPRIS media-controls panel (async; never blocks)."""
-        if self._overlay is None:
-            logger.warning("overlay controller unavailable; cannot show media")
-            return False
-        ok = self._overlay.show_media()
-        if ok:
-            self._overlay_visible = True
-        return ok
-
     def _on_trigger_release(self, cid: int) -> None:
         """Actions-Ring released: commit the gesture and emit ``TriggerReleased``.
 
-        A FLICK release activates the highlighted ring segment; a MEDIA release
-        that moved applies the previewed seek. Both are marshalled to the
-        mainloop (D-Bus must not be touched from the reader thread).
+        A FLICK release activates the highlighted ring segment, marshalled to
+        the mainloop (D-Bus must not be touched from the reader thread).
         """
         logger.debug("Actions Ring released (CID 0x%04X)", cid)
         mode = self._press_mode
@@ -683,11 +682,9 @@ class Mx4Daemon:
 
         if mode == _PRESS_FLICK:
             GLib.idle_add(self._commit_flick)
-        elif mode == _PRESS_MEDIA and (self._flick_dx or self._flick_dy):
-            GLib.idle_add(self._commit_seek)
         GLib.idle_add(self._emit_trigger_released)
 
-    # -- flick / seek-scrub (all run on the GLib mainloop) ---------------
+    # -- flick (all run on the GLib mainloop) -----------------------------
     def _begin_flick(self) -> bool:
         """A slide crossed the threshold: open the ring in flick mode."""
         logger.info(
@@ -699,6 +696,17 @@ class Mx4Daemon:
             self._overlay_visible = True
         return False
 
+    def _steer_hold_ring(self) -> bool:
+        """A slide after a hold crossed the threshold: steer the held ring."""
+        logger.info(
+            "slide during hold -> steer the ring (net=(%+d,%+d))",
+            self._flick_dx,
+            self._flick_dy,
+        )
+        if self._overlay is not None and self._overlay_visible:
+            self._overlay.begin_flick()
+        return False
+
     def _send_flick_vector(self) -> bool:
         """Push the current net slide to the ring so it highlights that direction."""
         if self._overlay is not None:
@@ -706,22 +714,13 @@ class Mx4Daemon:
         return False
 
     def _commit_flick(self) -> bool:
-        """Release in flick mode: activate the highlighted segment and dismiss."""
+        """Release in flick mode: activate the highlighted segment.
+
+        Most picks close the ring, but a media action in a media ring keeps it
+        open, so visibility is left to the overlay's ``Dismissed`` signal.
+        """
         if self._overlay is not None:
             self._overlay.commit_flick()
-        self._overlay_visible = False
-        return False
-
-    def _send_scrub(self) -> bool:
-        """Push the current horizontal slide to the media panel's seek preview."""
-        if self._overlay is not None:
-            self._overlay.scrub_seek(self._flick_dx)
-        return False
-
-    def _commit_seek(self) -> bool:
-        """Release in media mode after a slide: apply the previewed seek."""
-        if self._overlay is not None:
-            self._overlay.commit_seek()
         return False
 
     def _emit_trigger_released(self) -> bool:

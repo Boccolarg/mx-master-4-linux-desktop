@@ -42,16 +42,16 @@ void OverlayService::Hide()
     emit hideRequested();
 }
 
-void OverlayService::ShowMedia()
-{
-    qCInfo(lcService) << "D-Bus ShowMedia()";
-    emit showMediaRequested();
-}
-
 void OverlayService::ShowFlickRing(const QString &menuId)
 {
     qCInfo(lcService) << "D-Bus ShowFlickRing(" << menuId << ")";
     emit showFlickRequested(menuId);
+}
+
+void OverlayService::BeginFlick()
+{
+    qCInfo(lcService) << "D-Bus BeginFlick()";
+    emit beginFlickRequested();
 }
 
 void OverlayService::SetFlickVector(int dx, int dy)
@@ -65,18 +65,6 @@ void OverlayService::CommitFlick()
 {
     qCInfo(lcService) << "D-Bus CommitFlick()";
     emit flickCommitRequested();
-}
-
-void OverlayService::ScrubSeek(int dx)
-{
-    qCDebug(lcService) << "D-Bus ScrubSeek(" << dx << ")";
-    emit scrubRequested(dx);
-}
-
-void OverlayService::CommitSeek()
-{
-    qCInfo(lcService) << "D-Bus CommitSeek()";
-    emit scrubCommitRequested();
 }
 
 bool OverlayService::Commit(const QString &actionId)

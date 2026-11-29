@@ -8,7 +8,10 @@
 #include <QDBusObjectPath>
 #include <QDBusReply>
 #include <QDBusVariant>
+#include <QFile>
+#include <QIcon>
 #include <QLoggingCategory>
+#include <QStandardPaths>
 #include <QTimer>
 
 Q_LOGGING_CATEGORY(lcMpris, "mx4.mpris", QtInfoMsg)
@@ -19,16 +22,13 @@ namespace {
 constexpr auto kMprisPrefix = "org.mpris.MediaPlayer2.";
 constexpr auto kMprisPath = "/org/mpris/MediaPlayer2";
 constexpr auto kPlayerIface = "org.mpris.MediaPlayer2.Player";
+constexpr auto kRootIface = "org.mpris.MediaPlayer2";
+constexpr auto kFallbackPlayerIcon = "multimedia-player";
 constexpr auto kPropsIface = "org.freedesktop.DBus.Properties";
 
 // Player.PlaybackStatus / metadata reads time out fast so a wedged player can
 // never stall the overlay's UI thread.
 constexpr int kCallTimeoutMs = 400;
-
-// Thumb seek-scrub sensitivity: MPRIS microseconds of seek per raw sensor unit
-// of net horizontal slide. ~25 ms/unit makes a comfortable slide cover a useful
-// span (a few seconds to a couple of minutes) without being twitchy. Tunable.
-constexpr qlonglong kScrubUsPerUnit = 25000;
 
 // Every call goes through a plain QDBusMessage, never a QDBusInterface: the
 // QDBusInterface constructor introspects the remote object SYNCHRONOUSLY with
@@ -59,11 +59,12 @@ QVariant getProp(const QString &service, const QString &name)
     return reply.arguments().constFirst().value<QDBusVariant>().variant();
 }
 
-// All Player properties in one round trip (empty on error/timeout).
-QVariantMap getAllProps(const QString &service)
+// All properties of one interface in one round trip (empty on error/timeout).
+QVariantMap getAllProps(
+    const QString &service, const char *iface = kPlayerIface)
 {
     const QDBusMessage reply = propsCall(
-        service, QStringLiteral("GetAll"), {QString::fromLatin1(kPlayerIface)});
+        service, QStringLiteral("GetAll"), {QString::fromLatin1(iface)});
     if (reply.type() != QDBusMessage::ReplyMessage
         || reply.arguments().isEmpty()) {
         return {};
@@ -71,13 +72,37 @@ QVariantMap getAllProps(const QString &service)
     return qdbus_cast<QVariantMap>(reply.arguments().constFirst());
 }
 
-// Fire-and-forget Player.<method>(args): never blocks the UI thread.
+// The Icon= of a .desktop entry ("spotify" -> spotify.desktop), or "".
+QString desktopIcon(const QString &entry)
+{
+    if (entry.isEmpty()) {
+        return {};
+    }
+    const QString path
+        = QStandardPaths::locate(QStandardPaths::ApplicationsLocation,
+            entry + QStringLiteral(".desktop"));
+    QFile file(path);
+    if (path.isEmpty() || !file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return {};
+    }
+    bool inEntry = false;
+    while (!file.atEnd()) {
+        const QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (line.startsWith(QLatin1Char('['))) {
+            inEntry = line == QLatin1String("[Desktop Entry]");
+        } else if (inEntry && line.startsWith(QLatin1String("Icon="))) {
+            return line.mid(5).trimmed();
+        }
+    }
+    return {};
+}
+
+// Fire-and-forget <iface>.<method>(args): never blocks the UI thread.
 void callPlayer(const QString &service, const QString &method,
-    const QVariantList &args = {})
+    const QVariantList &args = {}, const char *iface = kPlayerIface)
 {
     QDBusMessage msg = QDBusMessage::createMethodCall(service,
-        QString::fromLatin1(kMprisPath), QString::fromLatin1(kPlayerIface),
-        method);
+        QString::fromLatin1(kMprisPath), QString::fromLatin1(iface), method);
     msg.setArguments(args);
     QDBusConnection::sessionBus().asyncCall(msg);
 }
@@ -134,11 +159,27 @@ void MprisController::pickPlayer()
     m_service = !playingMpris.isEmpty() ? playingMpris : firstMpris;
     if (m_service.isEmpty()) {
         m_playerName.clear();
+        m_identity.clear();
+        m_desktopEntry.clear();
+        m_playerIcon = QString::fromLatin1(kFallbackPlayerIcon);
+        m_canRaise = false;
         return;
     }
     // "org.mpris.MediaPlayer2.firefox.instance_1" -> "firefox".
     const int prefixLen = static_cast<int>(QString::fromLatin1(kMprisPrefix).length());
     m_playerName = m_service.mid(prefixLen).section(QLatin1Char('.'), 0, 0);
+    // Who the player is, from its root object (one round trip).
+    const QVariantMap root = getAllProps(m_service, kRootIface);
+    m_identity = root.value(QStringLiteral("Identity")).toString();
+    m_desktopEntry = root.value(QStringLiteral("DesktopEntry")).toString();
+    m_canRaise = root.value(QStringLiteral("CanRaise")).toBool();
+    m_playerIcon = desktopIcon(m_desktopEntry);
+    if (m_playerIcon.isEmpty() && QIcon::hasThemeIcon(m_desktopEntry)) {
+        m_playerIcon = m_desktopEntry;
+    }
+    if (m_playerIcon.isEmpty()) {
+        m_playerIcon = QString::fromLatin1(kFallbackPlayerIcon);
+    }
     bus.connect(m_service, QString::fromLatin1(kMprisPath),
                 QString::fromLatin1(kPropsIface),
                 QStringLiteral("PropertiesChanged"), this,
@@ -202,15 +243,12 @@ void MprisController::readAll()
 
 void MprisController::refresh()
 {
-    // A fresh show starts un-scrubbed so a stale preview never lingers.
-    m_scrubbing = false;
     pickPlayer();
     readAll();
 }
 
 void MprisController::suspend()
 {
-    m_scrubbing = false;
     m_pollTimer->stop();
 }
 
@@ -218,11 +256,6 @@ void MprisController::pollPosition()
 {
     if (m_service.isEmpty()) {
         m_pollTimer->stop();
-        return;
-    }
-    // While scrubbing, the previewed position owns the bar — do not let the poll
-    // yank it back to the live playback position under the user's thumb.
-    if (m_scrubbing) {
         return;
     }
     m_position = playerProp(QStringLiteral("Position")).toLongLong();
@@ -285,39 +318,29 @@ void MprisController::seekTo(qlonglong positionUs)
     emit positionChanged();
 }
 
-void MprisController::scrubBy(int dx)
+void MprisController::seekBy(qlonglong offsetUs)
 {
-    if (m_service.isEmpty() || !m_canSeek || m_length <= 0) {
+    if (m_service.isEmpty() || !m_canSeek) {
         return;
     }
-    if (!m_scrubbing) {
-        // First slide of this scrub: anchor at the current playback position.
-        m_scrubbing = true;
-        m_scrubStart = m_position;
+    // Seek(x Offset) is relative, so it needs no track id.
+    callPlayer(m_service, QStringLiteral("Seek"),
+        {QVariant::fromValue<qlonglong>(offsetUs)});
+    m_position = qMax<qlonglong>(0, m_position + offsetUs); // optimistic
+    if (m_length > 0) {
+        m_position = qMin(m_position, m_length);
     }
-    qlonglong preview = m_scrubStart + static_cast<qlonglong>(dx) * kScrubUsPerUnit;
-    if (preview < 0) {
-        preview = 0;
-    }
-    if (preview > m_length) {
-        preview = m_length;
-    }
-    m_scrubPosition = preview;
     emit positionChanged();
+    QTimer::singleShot(250, this, &MprisController::pollPosition);
 }
 
-void MprisController::commitScrub()
+bool MprisController::raise()
 {
-    if (!m_scrubbing) {
-        return;
+    if (m_service.isEmpty() || !m_canRaise) {
+        return false;
     }
-    m_scrubbing = false;
-    seekTo(m_scrubPosition);
-}
-
-void MprisController::dismiss()
-{
-    emit dismissRequested();
+    callPlayer(m_service, QStringLiteral("Raise"), {}, kRootIface);
+    return true;
 }
 
 } // namespace mx4

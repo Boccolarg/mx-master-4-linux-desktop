@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 
 from mx4d.config import DESKTOP_CINNAMON, DESKTOP_PLASMA, load_config
-from mx4d.settings.defaults import builtin_ring
+from mx4d.settings.defaults import builtin_ring, media_ring
 from mx4d.settings.model import (
     ACTION_APP,
     ACTION_COMMAND,
@@ -13,6 +13,8 @@ from mx4d.settings.model import (
     ACTION_SHORTCUT,
     ACTION_SUBMENU,
     DEFAULT_RING,
+    MEDIA_ACTIONS,
+    MEDIA_RING,
     SettingsDoc,
     Slot,
     app_command,
@@ -20,6 +22,7 @@ from mx4d.settings.model import (
     classify,
     describe,
     media_command,
+    media_of,
     ring_name,
     shortcut_command,
     shortcut_label,
@@ -77,6 +80,10 @@ def test_classify_and_describe():
     assert classify("mx4-keys ctrl+alt+p") == ACTION_SHORTCUT
     assert classify("/home/u/.local/bin/mx4-playpause") == ACTION_MEDIA
     assert classify("mx4-playpause next") == ACTION_MEDIA
+    assert classify("mx4-media volume-up") == ACTION_MEDIA
+    assert classify("mx4-media prev") == ACTION_MEDIA
+    assert classify("mx4-media dance") == ACTION_COMMAND
+    assert classify("mx4-media next now") == ACTION_COMMAND
     assert classify("gtk-launch firefox") == ACTION_APP
     assert classify("firefox") == ACTION_COMMAND
     assert classify("") == ACTION_COMMAND
@@ -86,6 +93,8 @@ def test_classify_and_describe():
     assert describe(Slot(command="")) == "Does nothing"
     assert describe(Slot(command="kitty"), app_name="kitty") == "Opens kitty"
     assert describe(Slot(submenu="tools")) == "Opens the tools ring"
+    assert describe(Slot(submenu=MEDIA_RING)) == "Opens the media controls"
+    assert describe(Slot(command="mx4-media mute")) == "Mute or unmute"
 
 
 def test_action_commands_round_trip():
@@ -94,8 +103,11 @@ def test_action_commands_round_trip():
     )
     assert app_of("gtk-launch org.mozilla.firefox") == "org.mozilla.firefox.desktop"
     assert app_of("firefox") is None
-    assert media_command("play-pause") == "mx4-playpause"
-    assert media_command("next") == "mx4-playpause next"
+    assert media_command("play-pause") == "mx4-media play-pause"
+    assert media_command("volume-down") == "mx4-media volume-down"
+    assert media_of("mx4-playpause") == "play-pause"
+    assert media_of("mx4-playpause prev") == "previous"
+    assert media_of("mx4-media raise") == "raise"
     assert shortcut_command("ctrl+alt+p") == "mx4-keys ctrl+alt+p"
     assert shortcut_of("mx4-keys ctrl+k ctrl+c") == "ctrl+k ctrl+c"
     assert shortcut_label("ctrl+k ctrl+c") == "Ctrl+K Ctrl+C"
@@ -105,7 +117,7 @@ def test_action_commands_round_trip():
 
 def test_rings_load(tmp_path):
     doc, _ = _doc(tmp_path)
-    assert doc.ring_ids() == [DEFAULT_RING, "vscode"]
+    assert doc.ring_ids() == [DEFAULT_RING, MEDIA_RING, "vscode"]
     main = doc.ring(DEFAULT_RING)
     assert main.center.label == "Files" and main.center.command == "nemo"
     assert [s.label for s in main.slots] == ["Firefox", "Play / Pause", "Schermata"]
@@ -115,6 +127,46 @@ def test_rings_load(tmp_path):
     assert (
         ring_name("vscode") == "Vscode ring" and ring_name(DEFAULT_RING) == "Main ring"
     )
+    assert ring_name(MEDIA_RING) == "Media controls"
+
+
+def test_media_ring_is_built_in_until_saved(tmp_path):
+    doc, path = _doc(tmp_path)
+    assert doc.has_ring(MEDIA_RING) and not doc.has_section(MEDIA_RING)
+    assert doc.ring(MEDIA_RING).slots == []  # the window shows media_ring()
+    ring = media_ring()
+    ring.slots.pop()  # drop "Back 10 s"
+    doc.set_ring(ring)
+    doc.save()
+    text = path.read_text(encoding="utf-8")
+    assert "[radial:media]\nstyle = media\n" in text
+    saved = doc.ring(MEDIA_RING)
+    assert saved.style == "media" and len(saved.slots) == 7
+    assert saved.center.command == "mx4-media play-pause"
+    doc.delete_ring(MEDIA_RING)  # a reset: back to the built-in ring
+    assert doc.has_ring(MEDIA_RING) and not doc.has_section(MEDIA_RING)
+    assert doc.new_ring_id("Media") == "media-2"
+
+
+def test_media_ring_matches_the_overlay():
+    ring = media_ring(has_icon=lambda n: n == "go-jump")
+    assert ring.id == MEDIA_RING and ring.style == "media"
+    assert ring.center.command == "mx4-media play-pause"
+    actions = [media_of(s.command) for s in ring.slots]
+    # Clockwise from 12 o'clock, as mediaRing() in common/DesktopDefaults.h.
+    assert actions == [
+        "volume-up",
+        "forward",
+        "next",
+        "mute",
+        "volume-down",
+        "raise",
+        "previous",
+        "rewind",
+    ]
+    assert set(actions) | {"play-pause"} == set(MEDIA_ACTIONS)
+    assert all(s.action == ACTION_MEDIA for s in ring.slots)
+    assert ring.slots[5].icon == "go-jump"
 
 
 def test_set_ring_rewrites_only_ring_keys(tmp_path):
@@ -146,7 +198,7 @@ def test_app_rings(tmp_path):
     doc.remove_app("ANTIGRAVITY-IDE")
     assert "antigravity-ide" not in doc.app_rings()
     doc.delete_ring("vscode")
-    assert doc.ring_ids() == [DEFAULT_RING] and doc.app_rings() == {}
+    assert doc.ring_ids() == [DEFAULT_RING, MEDIA_RING] and doc.app_rings() == {}
     assert doc.new_ring_id("Visual Studio Code") == "visual-studio-code"
     doc.set_ring(doc.ring("visual-studio-code"))
     assert doc.new_ring_id("Visual Studio Code") == "visual-studio-code-2"
@@ -171,7 +223,6 @@ def test_builtin_ring_matches_the_overlay_defaults():
         "gnome-terminal",
         "ulauncher",
         "playerctl",
-        "mx4-playpause",
     }
     ring = builtin_ring(
         DESKTOP_CINNAMON,
@@ -186,7 +237,9 @@ def test_builtin_ring_matches_the_overlay_defaults():
     )
     assert cmds["lock"] == "cinnamon-screensaver-command --lock"
     assert cmds["terminal"] == "x-terminal-emulator"
-    assert cmds["playpause"] == "mx4-playpause"
+    media = next(s for s in ring.slots if s.id == "media")
+    assert media.submenu == MEDIA_RING and media.command == ""
+    assert media.action == ACTION_SUBMENU
     assert cmds["custom"] == ""
     assert (
         ring.slots[0].icon == "app-launcher" and ring.slots[1].label == "Next Workspace"
@@ -198,4 +251,3 @@ def test_builtin_ring_matches_the_overlay_defaults():
     assert cmds["appmenu"] == "krunner"
     assert cmds["switchdesktop"] == "qdbus6 org.kde.KWin /KWin nextDesktop"
     assert cmds["lock"] == "loginctl lock-session"
-    assert cmds["playpause"] == "playerctl play-pause"

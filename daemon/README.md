@@ -175,7 +175,8 @@ divert_panel = auto       ; capture (divert) the Actions Ring panel:
 waveform = HAPPY_ALERT    ; buzz played when the ring opens
 hold_threshold = 0.4      ; seconds; a press held longer counts as a "hold"
 tap_menu =                ; menu id a tap opens   (empty = the default menu)
-flick = true              ; enable thumb-slide (flick-to-pick + media seek-scrub);
+hold_menu = media         ; menu id a hold opens  (media = Media controls ring)
+flick = true              ; enable thumb-slide (flick-to-pick, also in a held ring);
                           ; uses the raw-XY reporting enabled with the capture
 flick_start = 260         ; raw-sensor displacement a press must accumulate
                           ; before it counts as a flick rather than a tap/hold
@@ -255,18 +256,17 @@ passive listen-only mode, config defaults + persistence (incl. the
 
 Diverting the Actions Ring panel (`0x1B04`, CID `0x01A0`) is what lets the daemon
 tell a **tap** from a **press-and-hold**. A tap and a hold each summon a
-(configurable) radial menu;
-by default both open the default ring (Task Manager center + an auto-detected
-application launcher). The hold cut-off is `[trigger] hold_threshold` seconds.
+(configurable) radial menu: a tap the focused app's ring (`[app_rings]`) or
+`tap_menu` (the main ring by default), a hold `hold_menu` (the Media controls
+ring by default). The hold cut-off is `[trigger] hold_threshold` seconds.
 
 While the panel is held, a **thumb-slide (flick)** is a third gesture: the
 daemon watches the raw-XY reporting for a slide past `[trigger] flick_start`
-displacement and drives the overlay's flick-to-pick ring (or the media panel's
-seek-scrub) instead of a plain hold. Gated by `[trigger] flick`; see the root
-[`README.md`](../README.md#enable-flick--seek-scrub) for the raw-XY reporting
+displacement and drives the overlay's flick-to-pick ring; after a hold, the
+same slide steers the ring the hold opened. Gated by `[trigger] flick`; see the
+root [`README.md`](../README.md#enable-flick-to-pick) for the raw-XY reporting
 prerequisite (the daemon enables it together with the capture) and
-`tests/test_daemon.py` for the
-flick/seek-scrub state-transition coverage.
+`tests/test_daemon.py` for the tap/hold/flick state-transition coverage.
 
 **Only one HID++ manager can own the panel.** Quit Solaar (or Logi Options+)
 while the daemon runs: two programs fighting over the divert leave the panel in

@@ -241,6 +241,18 @@ def test_trigger_hold_and_menu_defaults_roundtrip(tmp_path):
     assert reloaded.trigger_tap_menu == "apps"
 
 
+def test_hold_menu_defaults_to_the_media_ring(tmp_path):
+    assert default_config().trigger_hold_menu == "media"
+    path = os.path.join(tmp_path, "config.ini")
+    # An old config with an empty hold_menu still holds for the media ring.
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("[trigger]\nhold_menu =\n")
+    assert load_config(path, write_defaults=False).trigger_hold_menu == "media"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("[trigger]\nhold_menu = default\n")
+    assert load_config(path, write_defaults=False).trigger_hold_menu == "default"
+
+
 def test_unknown_keys_preserved(tmp_path):
     path = os.path.join(tmp_path, "config.ini")
     load_config(path)
