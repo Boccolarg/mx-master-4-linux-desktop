@@ -104,6 +104,8 @@ int main(int argc, char **argv)
     check("media slot runs nothing", slotCommand(cRing, "media"), "");
     check("screenshot slot opens the screenshot ring",
         slotField(cRing, "screenshot", &Slot::submenu), "screenshot");
+    check("window slot opens the window ring",
+        slotField(cRing, "window", &Slot::submenu), "window");
     check("menu icon from theme", slotField(cRing, "appmenu", &Slot::icon),
         "app-launcher");
     check("workspace icon from theme",
@@ -204,6 +206,33 @@ int main(int argc, char **argv)
     check("screenshot ring covers the actions", shotVerbs.join(' '),
         knownShots.join(' '));
 
+    // The built-in Window ring: placement on the axes, states and close on
+    // the diagonals; every action but the halves up and down and the monitor.
+    const QVector<Slot> windows = windowRing(fakeEnv(Desktop::Cinnamon, {}));
+    QStringList windowActions;
+    for (const Slot &slot : windows) {
+        check("window helper " + slot.id, slot.argv.value(0), "mx4-window");
+        windowActions << slot.argv.value(1);
+    }
+    check("window ring order", windowActions.join(' '),
+        "maximize above tile-right close minimize center tile-left fullscreen");
+    check("window center",
+        windowCenter(fakeEnv(Desktop::Cinnamon, {})).argv.join(' '),
+        "mx4-window maximize");
+    check("full-size title-bar icon",
+        slotField(windowRing(fakeEnv(
+                      Desktop::Cinnamon, {}, {"window-maximize-symbolic"})),
+            "maximize", &Slot::icon),
+        "window-maximize-symbolic");
+    check("plain title-bar icon without a symbolic one",
+        slotField(windowRing(fakeEnv(Desktop::Cinnamon, {}, {"window-close"})),
+            "close", &Slot::icon),
+        "window-close");
+    for (const QString &action : windowActions) {
+        check("known window action " + action,
+            windowVerbs().contains(action) ? "yes" : "no", "yes");
+    }
+
     // Built-in sub-rings by id.
     Slot center;
     QVector<Slot> segments;
@@ -219,6 +248,13 @@ int main(int argc, char **argv)
         "yes");
     check("screenshot style", style, "");
     check("screenshot ring size", QString::number(segments.size()), "8");
+    check("window is built in",
+        builtinSubRing("window", env, &center, &segments, &style) ? "yes"
+                                                                  : "no",
+        "yes");
+    check("window center action", center.argv.join(' '), "mx4-window maximize");
+    check("window is a sub-ring id", isBuiltinSubRing("window") ? "yes" : "no",
+        "yes");
     check("other ids are not",
         builtinSubRing("vscode", env, &center, &segments, &style) ? "yes"
                                                                   : "no",

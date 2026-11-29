@@ -1,0 +1,278 @@
+#!/usr/bin/env bash
+# mx4-window — act on the window the ring was opened over.
+#
+#   mx4-window maximize      maximize it, or restore it when it already is
+#   mx4-window minimize
+#   mx4-window close
+#   mx4-window tile-left | tile-right | tile-up | tile-down
+#                            fill that half of its monitor
+#   mx4-window above         keep it on top of other windows (again to stop)
+#   mx4-window fullscreen    full screen (again to leave)
+#   mx4-window center        move it to the middle of its monitor
+#   mx4-window next-monitor  move it to the next monitor
+#
+# The ring starts its action just before it closes, so first wait (up to
+# 1.5 s) until the focus is back on that window. Then:
+#   * Cinnamon (and GNOME on X11): press the window manager's own shortcut for
+#     the action, read from its own settings, so tiling is the desktop's own
+#     and a rebound shortcut still works; an action without a shortcut is
+#     asked of the window manager directly (EWMH, through wmctrl and xdotool).
+#   * KDE Plasma: run KWin's own shortcut over D-Bus (also on Wayland).
+#   * Other X11 window managers: EWMH, with tiling and centering done by
+#     moving and resizing the window.
+# Keep the action names in step with windowVerbs() in common/DesktopDefaults.h
+# and WINDOW_ACTIONS in daemon/mx4d/settings/model.py.
+set -uo pipefail
+
+PROG="$(basename "$0")"
+
+usage() {
+    echo "usage: ${PROG} maximize|minimize|close|tile-left|tile-right|tile-up|" \
+         "tile-down|above|fullscreen|center|next-monitor" >&2
+    exit 2
+}
+
+[ $# -eq 1 ] || usage
+ACTION="$1"
+case "${ACTION}" in
+    maximize|minimize|close|tile-left|tile-right|tile-up|tile-down|above|\
+    fullscreen|center|next-monitor) ;;
+    *) usage ;;
+esac
+
+fail() {
+    echo "${PROG}: $*" >&2
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send -a "MX Master 4" -i dialog-warning -h int:transient:1 \
+            "Window action not available" "$*" >/dev/null 2>&1 || true
+    fi
+    exit 1
+}
+
+# --- KDE Plasma: KWin's own shortcuts ------------------------------------
+kwin_shortcut() {
+    case "$1" in
+        maximize) echo "Window Maximize" ;;
+        minimize) echo "Window Minimize" ;;
+        close) echo "Window Close" ;;
+        tile-left) echo "Window Quick Tile Left" ;;
+        tile-right) echo "Window Quick Tile Right" ;;
+        tile-up) echo "Window Quick Tile Top" ;;
+        tile-down) echo "Window Quick Tile Bottom" ;;
+        above) echo "Window Above Other Windows" ;;
+        fullscreen) echo "Window Fullscreen" ;;
+        center) echo "Window Move Center" ;;
+        next-monitor) echo "Window to Next Screen" ;;
+    esac
+}
+
+case "${XDG_CURRENT_DESKTOP:-}" in
+    *KDE*)
+        # The ring is a layer-shell surface, never the active window, so the
+        # shortcut lands on the window it was opened over.
+        sleep 0.2
+        exec dbus-send --session --type=method_call --dest=org.kde.kglobalaccel \
+            /component/kwin org.kde.kglobalaccel.Component.invokeShortcut \
+            "string:$(kwin_shortcut "${ACTION}")"
+        ;;
+esac
+
+# --- X11 -------------------------------------------------------------------
+[ -n "${DISPLAY:-}" ] && command -v xdotool >/dev/null 2>&1 \
+    || fail "needs an X11 session and xdotool."
+
+# Wait until the ring has given the focus back.
+win=""
+i=0
+while [ "${i}" -lt 75 ]; do
+    win="$(xdotool getactivewindow 2>/dev/null)" || win=""
+    if [ -n "${win}" ]; then
+        case "$(xprop -id "${win}" WM_CLASS 2>/dev/null)" in
+            *[Mm][Xx]4-[Rr]adial*) ;; # still the ring
+            *) break ;;
+        esac
+    fi
+    sleep 0.02
+    i=$((i + 1))
+done
+[ -n "${win}" ] || fail "no window has the focus."
+
+# The window manager's shortcut for the action, as xdotool keys
+# ("<Super>Left" -> "super+Left"), or nothing when it has none.
+shortcut() {
+    local pair schema key value accel mods
+    for pair in "$@"; do
+        mods=""
+        schema="${pair% *}"
+        key="${pair#* }"
+        value="$(gsettings get "${schema}" "${key}" 2>/dev/null)" || continue
+        accel="$(printf '%s' "${value}" | sed -n "s/^\['\([^']*\)'.*/\1/p")"
+        [ -n "${accel}" ] || continue
+        while [[ "${accel}" =~ ^\<([A-Za-z0-9_]+)\>(.*)$ ]]; do
+            case "${BASH_REMATCH[1],,}" in
+                primary|control|ctrl) mods+="ctrl+" ;;
+                shift) mods+="shift+" ;;
+                alt|mod1) mods+="alt+" ;;
+                super|mod4|meta) mods+="super+" ;;
+                hyper) mods+="hyper+" ;;
+                *) continue 2 ;; # a modifier xdotool cannot press
+            esac
+            accel="${BASH_REMATCH[2]}"
+        done
+        [ -n "${accel}" ] || continue
+        printf '%s%s' "${mods}" "${accel}"
+        return 0
+    done
+    return 1
+}
+
+# Only the running window manager's own settings: Cinnamon's Muffin reads
+# org.cinnamon.*, GNOME's Mutter org.gnome.* (whose defaults, such as Super+H
+# to minimize, mean nothing to Muffin). Elsewhere: EWMH only.
+keys=""
+case "${XDG_CURRENT_DESKTOP:-}" in
+    *Cinnamon*|*CINNAMON*)
+        WM=org.cinnamon.desktop.keybindings.wm
+        case "${ACTION}" in
+            maximize) keys="$(shortcut "${WM} toggle-maximized")" ;;
+            minimize) keys="$(shortcut "${WM} minimize")" ;;
+            close) keys="$(shortcut "${WM} close")" ;;
+            tile-left) keys="$(shortcut "${WM} push-tile-left")" ;;
+            tile-right) keys="$(shortcut "${WM} push-tile-right")" ;;
+            tile-up) keys="$(shortcut "${WM} push-tile-up")" ;;
+            tile-down) keys="$(shortcut "${WM} push-tile-down")" ;;
+            above) keys="$(shortcut "${WM} toggle-above")" ;;
+            fullscreen) keys="$(shortcut "${WM} toggle-fullscreen")" ;;
+            center) keys="$(shortcut "${WM} move-to-center")" ;;
+            next-monitor) keys="$(shortcut "${WM} move-to-monitor-right")" ;;
+        esac ;;
+    *GNOME*)
+        WM=org.gnome.desktop.wm.keybindings
+        MUT=org.gnome.mutter.keybindings
+        case "${ACTION}" in
+            maximize) keys="$(shortcut "${WM} toggle-maximized")" ;;
+            minimize) keys="$(shortcut "${WM} minimize")" ;;
+            close) keys="$(shortcut "${WM} close")" ;;
+            tile-left) keys="$(shortcut "${MUT} toggle-tiled-left")" ;;
+            tile-right) keys="$(shortcut "${MUT} toggle-tiled-right")" ;;
+            above) keys="$(shortcut "${WM} toggle-above")" ;;
+            fullscreen) keys="$(shortcut "${WM} toggle-fullscreen")" ;;
+            center) keys="$(shortcut "${WM} move-to-center")" ;;
+            next-monitor) keys="$(shortcut "${WM} move-to-monitor-right")" ;;
+        esac ;;
+esac
+
+# The window's _NET_WM_STATE, e.g. "_NET_WM_STATE_ABOVE, _NET_WM_STATE_FOCUSED".
+wm_state() {
+    xprop -id "${win}" _NET_WM_STATE 2>/dev/null
+}
+
+if [ -n "${keys:-}" ]; then
+    # Real key presses (XTEST): the window manager ignores synthetic ones.
+    xdotool key "${keys}"
+    case "${ACTION}" in
+        tile-left|tile-right)
+            # From the other half, Cinnamon's shortcut first un-tiles the
+            # window; a second press puts it where the slot says.
+            sleep 0.2
+            case "$(wm_state)" in
+                *MAXIMIZED_VERT*) ;;
+                *) xdotool key "${keys}" ;;
+            esac ;;
+    esac
+    exit 0
+fi
+
+# --- EWMH, for actions without a shortcut -----------------------------------
+command -v wmctrl >/dev/null 2>&1 || fail "needs wmctrl for '${ACTION}'."
+
+# The usable area (x y w h) of the monitor the window is on: the monitor from
+# xrandr, minus the panels (_NET_WORKAREA).
+usable_area() {
+    local wx wy ww wh cx cy line geo mw mh mx my
+    eval "$(xdotool getwindowgeometry --shell "${win}")" # X Y WIDTH HEIGHT
+    cx=$((X + WIDTH / 2))
+    cy=$((Y + HEIGHT / 2))
+    read -r wx wy ww wh < <(xprop -root _NET_WORKAREA 2>/dev/null \
+        | sed -n 's/.*= *//p' | tr -d ',' | awk '{print $1, $2, $3, $4}')
+    while read -r line; do
+        # "0: +*DP-1 3840/699x2160/395+0+0  DP-1" -> 3840 2160 0 0
+        geo="$(printf '%s' "${line}" | awk '{print $3}')"
+        mw="${geo%%/*}"
+        mh="$(printf '%s' "${geo}" | sed -E 's/^[0-9]+\/[0-9]+x([0-9]+)\/.*/\1/')"
+        mx="$(printf '%s' "${geo}" | sed -E 's/.*\+([0-9-]+)\+([0-9-]+)$/\1/')"
+        my="$(printf '%s' "${geo}" | sed -E 's/.*\+([0-9-]+)\+([0-9-]+)$/\2/')"
+        if [ "${cx}" -ge "${mx}" ] && [ "${cx}" -lt $((mx + mw)) ] \
+            && [ "${cy}" -ge "${my}" ] && [ "${cy}" -lt $((my + mh)) ]; then
+            break
+        fi
+    done < <(xrandr --listmonitors 2>/dev/null | tail -n +2)
+    if [ -z "${mw:-}" ] || [ -z "${wx:-}" ]; then
+        read -r mw mh < <(xdotool getdisplaygeometry)
+        mx=0
+        my=0
+        wx=0; wy=0; ww="${mw}"; wh="${mh}"
+    fi
+    # The monitor, cut down to the work area.
+    local x1=$((mx > wx ? mx : wx)) y1=$((my > wy ? my : wy))
+    local x2=$((mx + mw < wx + ww ? mx + mw : wx + ww))
+    local y2=$((my + mh < wy + wh ? my + mh : wy + wh))
+    echo "${x1} ${y1} $((x2 - x1)) $((y2 - y1))"
+}
+
+# The window frame's borders: left right top bottom (all 0 if unknown).
+frame_extents() {
+    local extents
+    extents="$(xprop -id "${win}" _NET_FRAME_EXTENTS 2>/dev/null \
+        | sed -n 's/.*= *//p' | tr -d ',')"
+    [ -n "${extents}" ] || extents="0 0 0 0"
+    echo "${extents}"
+}
+
+# Put the window's frame at x y with the frame w h (-1 = keep the size).
+place() {
+    local left right top bottom w="$3" h="$4"
+    read -r left right top bottom < <(frame_extents)
+    [ "${w}" -lt 0 ] || w=$((w - left - right))
+    [ "${h}" -lt 0 ] || h=$((h - top - bottom))
+    wmctrl -i -r "${win}" -b remove,maximized_vert,maximized_horz,fullscreen
+    wmctrl -i -r "${win}" -e "0,$1,$2,${w},${h}"
+}
+
+# Turn a state on, or off when it is on. Some window managers (Muffin) ignore
+# the EWMH "toggle" request for some states, so ask for add or remove.
+flip() {
+    case "$(wm_state)" in
+        *"$2"*) wmctrl -i -r "${win}" -b "remove,$1" ;;
+        *) wmctrl -i -r "${win}" -b "add,$1" ;;
+    esac
+}
+
+case "${ACTION}" in
+    maximize)
+        case "$(wm_state)" in
+            *MAXIMIZED_HORZ*MAXIMIZED_VERT*|*MAXIMIZED_VERT*MAXIMIZED_HORZ*)
+                wmctrl -i -r "${win}" -b remove,maximized_vert,maximized_horz ;;
+            *) wmctrl -i -r "${win}" -b add,maximized_vert,maximized_horz ;;
+        esac ;;
+    minimize) xdotool windowminimize "${win}" ;;
+    close) wmctrl -i -c "${win}" ;;
+    above) flip above _NET_WM_STATE_ABOVE ;;
+    fullscreen) flip fullscreen _NET_WM_STATE_FULLSCREEN ;;
+    tile-left|tile-right|tile-up|tile-down)
+        read -r ax ay aw ah < <(usable_area)
+        case "${ACTION}" in
+            tile-left) place "${ax}" "${ay}" $((aw / 2)) "${ah}" ;;
+            tile-right) place $((ax + aw / 2)) "${ay}" $((aw - aw / 2)) "${ah}" ;;
+            tile-up) place "${ax}" "${ay}" "${aw}" $((ah / 2)) ;;
+            tile-down) place "${ax}" $((ay + ah / 2)) "${aw}" $((ah - ah / 2)) ;;
+        esac ;;
+    center)
+        read -r ax ay aw ah < <(usable_area)
+        eval "$(xdotool getwindowgeometry --shell "${win}")"
+        read -r left right top bottom < <(frame_extents)
+        fw=$((WIDTH + left + right))
+        fh=$((HEIGHT + top + bottom))
+        place $((ax + (aw - fw) / 2)) $((ay + (ah - fh) / 2)) -1 -1 ;;
+    next-monitor) fail "set a shortcut for moving a window to the next monitor." ;;
+esac

@@ -60,7 +60,7 @@ struct MenuItem
  * playing track, a volume gauge, media actions that keep the ring open). Like
  * every sub-ring, its hub goes back. "submenu = media" opens [radial:media], or
  * the built-in Media controls ring when that section is absent; likewise
- * "submenu = screenshot" and the built-in Screenshot ring
+ * "screenshot" and "window" and their built-in rings
  * (defaults::builtinSubRing).
  */
 class MenuConfig
@@ -95,7 +95,8 @@ private:
     bool loadFromGroup(const RawIni &ini, const QString &groupName);
     void loadFromIniOrDefault();
     void loadBuiltinDefault();
-    // A built-in sub-ring (media, screenshot) for m_menuId; false if none.
+    // A built-in sub-ring (media, screenshot, window) for m_menuId; false if
+    // none.
     bool loadBuiltinSubRing();
 
     QString m_menuId;

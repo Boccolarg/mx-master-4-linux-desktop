@@ -154,6 +154,29 @@ inline QStringList screenshotCommand(const QString &verb)
     return {QStringLiteral("mx4-screenshot"), verb};
 }
 
+// The built-in Window ring: what a slot with "submenu = window" opens. A
+// [radial:window] section in config.ini replaces it.
+inline constexpr char kWindowRing[] = "window";
+
+// Window actions, run by the mx4-window helper on the window the ring was
+// opened over. Keep in step with WINDOW_ACTIONS in settings/model.py and
+// packaging/bin/mx4-window.
+inline const QStringList &windowVerbs()
+{
+    static const QStringList verbs = {QStringLiteral("maximize"),
+        QStringLiteral("minimize"), QStringLiteral("close"),
+        QStringLiteral("tile-left"), QStringLiteral("tile-right"),
+        QStringLiteral("tile-up"), QStringLiteral("tile-down"),
+        QStringLiteral("above"), QStringLiteral("fullscreen"),
+        QStringLiteral("center"), QStringLiteral("next-monitor")};
+    return verbs;
+}
+
+inline QStringList windowCommand(const QString &verb)
+{
+    return {QStringLiteral("mx4-window"), verb};
+}
+
 inline QStringList firstInstalled(const Environment &env,
     const QVector<QStringList> &candidates, const QStringList &fallback)
 {
@@ -332,6 +355,11 @@ inline QVector<Slot> builtinRing(const Environment &env)
                     QStringLiteral("accessories-screenshot"),
                     QStringLiteral("spectacle")}),
             {}, QString::fromLatin1(kScreenshotRing)},
+        {QStringLiteral("window"), QStringLiteral("Window"),
+            firstIcon(env,
+                {QStringLiteral("preferences-system-windows"),
+                    QStringLiteral("window-duplicate")}),
+            {}, QString::fromLatin1(kWindowRing)},
         {QStringLiteral("lock"), QStringLiteral("Lock Screen"),
             QStringLiteral("system-lock-screen"), lockScreen(env)},
         {QStringLiteral("terminal"), QStringLiteral("Terminal"),
@@ -413,9 +441,52 @@ inline QVector<Slot> screenshotRing(const Environment &env)
     };
 }
 
+// The Window ring's center when it opens on its own: maximize or restore. As
+// a sub-ring its hub goes back.
+inline Slot windowCenter(const Environment &env)
+{
+    return {QStringLiteral("maximize"), QStringLiteral("Maximize"),
+        firstIcon(env,
+            {QStringLiteral("window-maximize-symbolic"),
+                QStringLiteral("window-maximize")}),
+        windowCommand(QStringLiteral("maximize"))};
+}
+
+// The Window ring, clockwise from 12 o'clock: where the window goes on the
+// axes (maximize up, minimize down, the left and right halves to the sides),
+// the window states on the upper diagonals (keep on top, fullscreen), Close
+// and Center on the lower ones.
+inline QVector<Slot> windowRing(const Environment &env)
+{
+    const auto slot = [](const char *id, const char *label, const QString &icon,
+                          const char *verb) {
+        return Slot {QString::fromLatin1(id), QString::fromLatin1(label), icon,
+            windowCommand(QString::fromLatin1(verb))};
+    };
+    // The title-bar icons: the symbolic ones are drawn full size, the plain
+    // ones (in Papirus) as small title-bar glyphs.
+    const auto titleBar = [&env](const char *name) {
+        const QString plain = QString::fromLatin1(name);
+        return firstIcon(env, {plain + QStringLiteral("-symbolic"), plain});
+    };
+    const auto icon
+        = [](const char *name) { return QString::fromLatin1(name); };
+    return {
+        slot("maximize", "Maximize", titleBar("window-maximize"), "maximize"),
+        slot("above", "Keep on top", icon("window-pin"), "above"),
+        slot("right", "Right half", icon("align-horizontal-right"),
+            "tile-right"),
+        slot("close", "Close", titleBar("window-close"), "close"),
+        slot("minimize", "Minimize", titleBar("window-minimize"), "minimize"),
+        slot("center", "Center", icon("align-horizontal-center"), "center"),
+        slot("left", "Left half", icon("align-horizontal-left"), "tile-left"),
+        slot("fullscreen", "Fullscreen", icon("view-fullscreen"), "fullscreen"),
+    };
+}
+
 // A ring that ships built in, used while config.ini has no [radial:<id>] of
-// its own: "media" (Media controls) and "screenshot". Returns false for any
-// other id. style is "media" for the media ring, "" otherwise.
+// its own: "media" (Media controls), "screenshot" and "window". Returns false
+// for any other id. style is "media" for the media ring, "" otherwise.
 inline bool builtinSubRing(const QString &id, const Environment &env,
     Slot *center, QVector<Slot> *segments, QString *style)
 {
@@ -431,13 +502,20 @@ inline bool builtinSubRing(const QString &id, const Environment &env,
         style->clear();
         return true;
     }
+    if (id == QLatin1String(kWindowRing)) {
+        *center = windowCenter(env);
+        *segments = windowRing(env);
+        style->clear();
+        return true;
+    }
     return false;
 }
 
 inline bool isBuiltinSubRing(const QString &id)
 {
     return id == QLatin1String(kMediaRing)
-        || id == QLatin1String(kScreenshotRing);
+        || id == QLatin1String(kScreenshotRing)
+        || id == QLatin1String(kWindowRing);
 }
 
 // argv as one config.ini "command" string that QProcess::splitCommand turns
