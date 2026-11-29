@@ -1,10 +1,10 @@
 #!/usr/bin/make -f
 # Debian rules for mx-master-4-desktop.
 #
-# There is no top-level CMakeLists.txt: the overlay (mx4-radial) and the config
-# GUI (mx4-config) are two independent CMake projects.  We drive each one
-# explicitly with its own build tree, then stage the Python daemon, launcher,
-# udev rule, autostart entry, systemd units and KWin script by hand.
+# The overlay (mx4-radial) is the only CMake project; the daemon and the
+# settings window (mx4-config, GTK 3) are Python.  We build the overlay, then
+# stage the Python package, launchers, udev rule, autostart entry, systemd
+# units and KWin script by hand.
 
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 export DH_VERBOSE = 1
@@ -14,7 +14,6 @@ LIBDIR   = /usr/lib/mx4desktop
 PYTHON   = /usr/bin/python3
 
 OVERLAY_BUILD = obj-overlay
-CONFIG_BUILD  = obj-config
 
 CMAKE_FLAGS = -G Ninja \
               -DCMAKE_INSTALL_PREFIX=/usr \
@@ -24,18 +23,14 @@ CMAKE_FLAGS = -G Ninja \
 %:
 	dh $@
 
-# Two separate CMake source trees -> two separate build trees.
 override_dh_auto_configure:
-	cmake -S overlay   -B $(OVERLAY_BUILD) $(CMAKE_FLAGS)
-	cmake -S config-ui -B $(CONFIG_BUILD)  $(CMAKE_FLAGS)
+	cmake -S overlay -B $(OVERLAY_BUILD) $(CMAKE_FLAGS)
 
 override_dh_auto_build:
 	cmake --build $(OVERLAY_BUILD)
-	cmake --build $(CONFIG_BUILD)
 
 override_dh_auto_install:
 	DESTDIR=$(DESTDIR) cmake --install $(OVERLAY_BUILD)
-	DESTDIR=$(DESTDIR) cmake --install $(CONFIG_BUILD)
 	# --- Python daemon onto the system python path (no venv, no pip) -------
 	# Copy the whole package, then strip any byte-compiled cruft.  (Done with
 	# cp -a + find rather than a read -d '' loop, which dash -- the /bin/sh that
@@ -55,6 +50,17 @@ override_dh_auto_install:
 	  'exec $(PYTHON) -m mx4d "$$@"' \
 	  > $(DESTDIR)/usr/bin/mx4d
 	chmod 0755 $(DESTDIR)/usr/bin/mx4d
+	# --- settings window launcher (GTK 3, same package tree) ---------------
+	printf '%s\n' \
+	  '#!/bin/sh' \
+	  '# mx4-config launcher: the GTK settings window. Installed by the deb.' \
+	  'PYTHONPATH="$(LIBDIR)$${PYTHONPATH:+:$$PYTHONPATH}"' \
+	  'export PYTHONPATH' \
+	  'exec $(PYTHON) -m mx4d.settings "$$@"' \
+	  > $(DESTDIR)/usr/bin/mx4-config
+	chmod 0755 $(DESTDIR)/usr/bin/mx4-config
+	install -Dm644 packaging/applications/mx4-config.desktop \
+	  $(DESTDIR)/usr/share/applications/mx4-config.desktop
 	install -Dm755 packaging/bin/mx4-show $(DESTDIR)/usr/bin/mx4-show
 	# mx4-playpause: MPRIS play/pause helper (qdbus6/qdbus, dbus-send fallback).
 	install -Dm755 packaging/bin/mx4-playpause $(DESTDIR)/usr/bin/mx4-playpause

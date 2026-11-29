@@ -19,8 +19,8 @@ protocol or threading decision carries a one-line plain-English reason.**
 | Python daemon | `cd daemon && ruff check` | lint (E/F/W/I/N/B/BLE/S) — must be clean |
 | Python daemon | `cd daemon && ruff format --check` | 88-col formatting — must be clean |
 | Python daemon | `cd daemon && pytest -q` | unit tests — must be green |
-| C++ overlay / config-ui | `clang-format --dry-run -Werror overlay/src/*.{h,cpp} config-ui/src/*.{h,cpp}` | style baseline for **new** code |
-| C++ overlay / config-ui | `cmake --build build` | must compile clean (treat warnings as review items) |
+| C++ overlay | `clang-format --dry-run -Werror overlay/src/*.{h,cpp} common/*.h` | style baseline for **new** code |
+| C++ overlay | `cmake --build build` | must compile clean (treat warnings as review items) |
 
 `ruff` config lives in [`daemon/ruff.toml`](../daemon/ruff.toml); the C++ style
 lives in [`.clang-format`](../.clang-format). Both are committed so the gate is
@@ -79,7 +79,7 @@ reproducible.
   - Bursts are **debounced before any I/O**, so an event storm issues zero HID
     round-trips.
 
-## C++ / Qt6 (`overlay/`, `config-ui/`)
+## C++ / Qt6 (`overlay/`, `common/`)
 
 - **Style:** 4-space indent, 80 columns, next-line braces for
   functions/classes/structs, attached braces for control flow, `Type *name`
@@ -99,7 +99,7 @@ reproducible.
   args)` — argv only, no shell, no string interpolation. D-Bus calls into the
   daemon are **async / fire-and-forget** so the UI never blocks on the motor.
 
-## QML (`overlay/qml`, `config-ui/qml`)
+## QML (`overlay/qml`)
 
 - One component per file; derived geometry is a `readonly property`.
 - Non-obvious math (polar ↔ cartesian angle mapping, dead-zone) is commented.

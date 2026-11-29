@@ -28,7 +28,7 @@ flowchart TB
     end
 
     overlay["mx4-radial — overlay (C++/Qt6 + QML)<br/>draws the ring · launches actions"]
-    configui["mx4-config — settings GUI (C++/Qt6 + QML)<br/>edits the shared INI · live preview"]
+    configui["mx4-config — settings window (Python + GTK 3)<br/>edits the shared INI · applies live"]
     kwin["mx4-focus-bridge<br/>(KWin script, Plasma-Wayland only)"]
     ini[("~/.config/mx4desktop/config.ini<br/>shared INI")]
 
@@ -54,7 +54,7 @@ connection (and so it can hold a Wayland surface the daemon should not).
 |---|---|---|---|
 | **Daemon** | Python (system interpreter, no venv) | `mx4d` (`python -m mx4d`) | device, haptics, trigger, ambient→haptic, overlay control, D-Bus |
 | **Overlay** | C++/Qt6 + QML + LayerShellQt | `mx4-radial` | draw the radial ring; launch the chosen action (argv, no shell) |
-| **Config GUI** | C++/Qt6 + QML (no KF6) | `mx4-config` | edit the shared INI; live waveform preview; capability marking |
+| **Settings window** | Python + GTK 3 (`mx4d.settings`) | `mx4-config` | edit the rings, app rings, haptics and gestures in the shared INI; saves as you go and asks the daemon to reload; waveform test, capability marking |
 | **Focus bridge** | KWin script (JS) | `mx4-focus-bridge` | forward pure-Wayland focus changes to the daemon (opt-in, Plasma only) |
 
 ---
@@ -86,7 +86,7 @@ connection (and so it can hold a Wayland surface the daemon should not).
 | `PlatformWindow` | backend setup: LayerShellQt (Wayland), at-cursor `Qt::Tool` (X11), or fallback |
 | `DaemonHaptics` | thin QtDBus client that asks the daemon to buzz on hover/commit |
 
-**Config GUI — `config-ui/src/`**: `ConfigModel` (read/write the shared INI, preserving unknown keys), `DaemonBridge` (live preview + capability mask), `main.cpp`.
+**Settings window — `daemon/mx4d/settings/`** (`python -m mx4d.settings`, GTK 3, follows the desktop theme): `model.py` (rings, app rings and actions over the shared INI; no GTK, unit-tested), `defaults.py` (the built-in ring, mirroring `common/DesktopDefaults.h`), `apps.py` (installed apps via Gio), `daemonclient.py` (async D-Bus: `ReloadConfig`, `PlayHaptic`, `GetLevel`/`SetLevel`, `GetCapabilities`, `ShowMenu`), `ringpage.py` / `apppage.py` / `hapticspage.py` (the three pages), `widgets.py` (the ring preview, the optional `[settings] accent` override). Every change is saved 0.3 s later through a temp file and a rename, then `ReloadConfig` applies it.
 
 ---
 

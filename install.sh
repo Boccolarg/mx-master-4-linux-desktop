@@ -56,7 +56,8 @@ case "$PM" in
         # extra-cmake-modules is intentionally NOT installed on apt: on Ubuntu
         # 24.04 / Debian bookworm an ECM + Qt6 6.4 "versionless targets" clash
         # breaks the configure; CMake falls back to GNUInstallDirs cleanly.
-        REQ=(python3 python3-dbus python3-gi python3-xlib
+        REQ=(python3 python3-dbus python3-gi python3-gi-cairo python3-xlib
+             gir1.2-gtk-3.0
              cmake ninja-build g++ pkg-config
              qt6-base-dev qt6-declarative-dev)
         # The QtQml / Templates runtime modules are only *Recommends* of the
@@ -66,19 +67,20 @@ case "$PM" in
              qml6-module-qtquick-shapes qml6-module-qtquick-layouts
              qml6-module-qtquick-window qml6-module-qtquick-templates
              qml6-module-qtqml qml6-module-qtqml-workerscript
-             qml6-module-qtqml-models liblayershellqtinterface-dev)
+             qml6-module-qtqml-models liblayershellqtinterface-dev
+             gir1.2-xapp-1.0 xdotool x11-utils)
         PM_UPDATE="$SUDO apt-get update -qq"
         PM_INSTALL="$SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends"
         ;;
     dnf)
-        REQ=(python3 python3-dbus python3-gobject python3-xlib
+        REQ=(python3 python3-dbus python3-gobject python3-xlib gtk3
              cmake ninja-build gcc-c++ extra-cmake-modules
              qt6-qtbase-devel qt6-qtdeclarative-devel)
         OPT=(layer-shell-qt-devel)
         PM_INSTALL="$SUDO dnf install -y"
         ;;
     pacman)
-        REQ=(python python-dbus python-gobject python-xlib
+        REQ=(python python-dbus python-gobject python-cairo python-xlib gtk3
              cmake ninja extra-cmake-modules gcc
              qt6-base qt6-declarative)
         OPT=(layer-shell-qt)
@@ -86,7 +88,8 @@ case "$PM" in
         PM_INSTALL="$SUDO pacman -S --needed --noconfirm"
         ;;
     zypper)
-        REQ=(python3-dbus-python python3-gobject python3-python-xlib
+        REQ=(python3-dbus-python python3-gobject python3-gobject-cairo
+             python3-python-xlib typelib-1_0-Gtk-3_0
              cmake ninja extra-cmake-modules gcc-c++
              qt6-base-devel qt6-declarative-devel)
         OPT=(layer-shell-qt-devel)

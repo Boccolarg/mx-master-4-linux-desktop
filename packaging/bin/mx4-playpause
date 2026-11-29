@@ -10,7 +10,15 @@
 # present, otherwise dbus-send — both ship with a normal desktop.
 #
 # Bind it from the radial menu (or any hotkey): a bare `mx4-playpause`.
+# `mx4-playpause next` / `mx4-playpause previous` skip tracks on the same player.
 set -euo pipefail
+
+case "${1:-play-pause}" in
+    play-pause|toggle) METHOD=PlayPause ;;
+    next) METHOD=Next ;;
+    previous|prev) METHOD=Previous ;;
+    *) echo "usage: mx4-playpause [play-pause|next|previous]" >&2; exit 2 ;;
+esac
 
 # Use qdbus only if it really answers: on Ubuntu/Mint /usr/bin/qdbus is often
 # the qtchooser stub, which prints "could not find a Qt installation" and still
@@ -49,16 +57,16 @@ status() {
     fi
 }
 
-# Toggle play/pause on a player.
+# Call the chosen Player method (PlayPause, Next or Previous) on a player.
 playpause() {
     if [ -n "${QDBUS}" ]; then
         "${QDBUS}" "$1" /org/mpris/MediaPlayer2 \
-            org.mpris.MediaPlayer2.Player.PlayPause
+            "org.mpris.MediaPlayer2.Player.${METHOD}"
     else
         # --type=method_call is required: without it (or --print-reply)
         # dbus-send emits a *signal*, which the player silently ignores.
         dbus-send --session --type=method_call --print-reply --dest="$1" \
-            /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player.PlayPause \
+            /org/mpris/MediaPlayer2 "org.mpris.MediaPlayer2.Player.${METHOD}" \
             >/dev/null
     fi
 }

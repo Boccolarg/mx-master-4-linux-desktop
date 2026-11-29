@@ -55,10 +55,6 @@ jobs:
         run: |
           cmake -S overlay -B build/overlay -G Ninja
           cmake --build build/overlay
-      - name: Build the settings window
-        run: |
-          cmake -S config-ui -B build/config-ui -G Ninja
-          cmake --build build/config-ui
       - name: QML loads on this Qt
         run: tools/qml-lint.sh
       - name: RawIni matches configparser
