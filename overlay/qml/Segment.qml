@@ -14,6 +14,10 @@ Item {
     property real startAngle: 0   // degrees, 0 = 3 o'clock (Qt convention)
     property real sweep: 60        // degrees
     property bool highlighted: false
+    // A group slot (opens a fan around the ring) and whether its fan is open:
+    // a short arc along its outer edge says so.
+    property bool group: false
+    property bool open: false
     property string label: ""
     property string iconName: ""
     // Fill alpha of the wedge ([radial] opacity; 1.0 = solid) and the opacity
@@ -40,9 +44,14 @@ Item {
         anchors.fill: parent
         antialiasing: true
 
-        property color fill: seg.highlighted ? seg.hiColor : seg.baseColor
+        property color fill: seg.highlighted ? seg.hiColor
+                            : seg.open ? Qt.rgba(0.16, 0.30, 0.50, Math.max(seg.fillAlpha, 0.85))
+                            : seg.baseColor
         property color edge: Qt.rgba(1, 1, 1, seg.highlighted ? 0.85 : 0.18 * seg.fillAlpha)
         property real edgeWidth: seg.highlighted ? 2.5 : 1.0
+        // The group marker: dim when closed, bright when its fan is open.
+        property real marker: !seg.group ? 0 : (seg.open || seg.highlighted ? 1 : 0.45)
+        onMarkerChanged: requestPaint()
         Behavior on fill { ColorAnimation { duration: 120 } }
         Behavior on edgeWidth { NumberAnimation { duration: 120 } }
 
@@ -84,6 +93,20 @@ Item {
             ctx.lineJoin = "round";
             ctx.strokeStyle = css(edge);
             ctx.stroke();
+            if (marker > 0) {
+                // A short arc along the outer edge, centred on the wedge.
+                const mid = (a0 + a1) / 2;
+                const half = (a1 - a0) * 0.18;
+                ctx.beginPath();
+                ctx.arc(seg.centerX, seg.centerY, seg.outerRadius - 6,
+                        mid - half, mid + half, false);
+                ctx.lineWidth = 3;
+                ctx.lineCap = "round";
+                ctx.strokeStyle = seg.highlighted
+                    ? "rgba(255,255,255," + marker + ")"
+                    : "rgba(137,180,250," + marker + ")";
+                ctx.stroke();
+            }
         }
     }
 

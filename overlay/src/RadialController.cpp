@@ -79,6 +79,7 @@ void RadialController::applyMenu(const MenuConfig &config, bool asSubmenu)
               QStringLiteral("go-previous"), QStringLiteral("back"), {}, {}}
         : config.center();
     m_items = config.segments();
+    clearExpansion();
 
     m_segments.clear();
     m_segments.reserve(m_items.size());
@@ -88,13 +89,85 @@ void RadialController::applyMenu(const MenuConfig &config, bool asSubmenu)
         m.insert(QStringLiteral("label"), item.label);
         m.insert(QStringLiteral("icon"), item.iconName);
         m.insert(QStringLiteral("verb"), item.mediaVerb);
+        m.insert(QStringLiteral("group"), item.expand);
         m_segments.push_back(m);
     }
 
     m_highlightedIndex = -1;
     m_pointerEngaged = false;
     emit menuChanged();
+    emit expansionChanged();
     emit highlightChanged();
+}
+
+void RadialController::clearExpansion()
+{
+    m_expandedIndex = -1;
+    m_children.clear();
+    m_childSegments.clear();
+    m_childHighlighted = -1;
+}
+
+void RadialController::toggleExpansion(int index)
+{
+    if (index < 0 || index >= m_items.size()) {
+        return;
+    }
+    if (index == m_expandedIndex) {
+        collapse();
+        return;
+    }
+    const MenuItem &group = m_items.at(index);
+    const MenuConfig config(group.submenuId);
+    clearExpansion();
+    m_expandedIndex = index;
+    for (MenuItem child : config.segments()) {
+        // A fan holds one level: a group inside it opens its ring instead.
+        child.expand = false;
+        m_children.push_back(child);
+        QVariantMap m;
+        m.insert(QStringLiteral("id"), child.id);
+        m.insert(QStringLiteral("label"), child.label);
+        m.insert(QStringLiteral("icon"), child.iconName);
+        m.insert(QStringLiteral("verb"), child.mediaVerb);
+        m_childSegments.push_back(m);
+    }
+    qCInfo(lcRadial) << "open group" << group.id << "->" << group.submenuId
+                     << m_children.size() << "slots";
+    if (m_haptics) {
+        m_haptics->tick();
+    }
+    endFlick();
+    emit expansionChanged();
+    emit highlightChanged();
+}
+
+void RadialController::collapse()
+{
+    if (m_expandedIndex < 0) {
+        return;
+    }
+    qCInfo(lcRadial) << "fold group";
+    clearExpansion();
+    emit expansionChanged();
+    emit highlightChanged();
+}
+
+void RadialController::highlightChild(int index)
+{
+    if (index < 0 || index >= m_children.size()) {
+        return;
+    }
+    m_pointerEngaged = true;
+    const bool changed = index != m_childHighlighted || m_highlightedIndex >= 0;
+    m_highlightedIndex = -1;
+    m_childHighlighted = index;
+    if (changed) {
+        if (m_haptics) {
+            m_haptics->tick();
+        }
+        emit highlightChanged();
+    }
 }
 
 void RadialController::enterSubmenu(const QString &submenuId)
@@ -132,6 +205,11 @@ void RadialController::goBack()
 
 void RadialController::setHighlightedIndex(int idx)
 {
+    if (m_childHighlighted >= 0) {
+        // The main ring takes the highlight back from an open group's fan.
+        m_childHighlighted = -1;
+        emit highlightChanged();
+    }
     if (idx == m_highlightedIndex) {
         return;
     }
@@ -147,6 +225,10 @@ void RadialController::setHighlightedIndex(int idx)
 void RadialController::highlightFromAngle(qreal deg, qreal radius, qreal deadZone)
 {
     m_pointerEngaged = true;
+    if (m_childHighlighted >= 0) {
+        m_childHighlighted = -1; // back on the main ring (even on the hub)
+        emit highlightChanged();
+    }
     const int n = m_items.size();
     if (n == 0) {
         setHighlightedIndex(-1);
@@ -173,11 +255,12 @@ void RadialController::highlightFromAngle(qreal deg, qreal radius, qreal deadZon
 
 void RadialController::clearHighlight()
 {
-    if (m_highlightedIndex < 0 && !m_pointerEngaged) {
+    if (m_highlightedIndex < 0 && m_childHighlighted < 0 && !m_pointerEngaged) {
         return;
     }
     m_pointerEngaged = false;
     m_highlightedIndex = -1;
+    m_childHighlighted = -1;
     emit highlightChanged();
 }
 
@@ -232,6 +315,10 @@ bool RadialController::startProgram(const QStringList &argv)
 
 void RadialController::commit()
 {
+    if (m_childHighlighted >= 0 && m_childHighlighted < m_children.size()) {
+        commitItem(m_children.at(m_childHighlighted));
+        return;
+    }
     const MenuItem chosen =
         (m_highlightedIndex >= 0 && m_highlightedIndex < m_items.size())
             ? m_items.at(m_highlightedIndex)
@@ -242,7 +329,16 @@ void RadialController::commit()
 void RadialController::commitItem(const MenuItem &item)
 {
     // Navigation actions stay in the overlay (no dismiss, no ActionChosen):
-    // "submenu" drills into a nested ring, "back" returns to the parent.
+    // a group fans out around the ring, "submenu" drills into a nested ring,
+    // "back" returns to the parent.
+    if (item.actionType == QLatin1String("submenu") && item.expand) {
+        for (int i = 0; i < m_items.size(); ++i) {
+            if (m_items.at(i).id == item.id && m_items.at(i).expand) {
+                toggleExpansion(i);
+                return;
+            }
+        }
+    }
     if (item.actionType == QLatin1String("submenu")) {
         enterSubmenu(item.submenuId);
         return;
@@ -325,6 +421,10 @@ void RadialController::runMediaAction(const QString &verb)
 
 void RadialController::back()
 {
+    if (m_expandedIndex >= 0) {
+        collapse(); // fold an open group first
+        return;
+    }
     if (m_menuStack.isEmpty()) {
         cancel();
     } else {

@@ -11,6 +11,8 @@ A ring is ``[radial]`` (id ``default``) or ``[radial:<id>]``::
     center/label, center/icon, center/command, center/submenu
     count = N
     1/id, 1/label, 1/icon, 1/command, 1/submenu   ... up to N
+    1/expand = true          (a submenu slot shown as a group: its ring's
+                              slots fan out around this ring beside it)
 
 A slot's action is stored as a command line (no shell) or a ``submenu``; the
 window shows it as one of the ACTION_* kinds below. Built-in actions come in
@@ -225,6 +227,9 @@ class Slot:
     icon: str = "application-x-executable"
     command: str = ""
     submenu: str = ""
+    # A submenu slot whose ring fans out around this ring (a group) instead of
+    # replacing it.
+    expand: bool = False
 
     @property
     def action(self) -> str:
@@ -374,6 +379,10 @@ def shortcut_label(keys: str) -> str:
 def describe(slot: Slot, app_name: Optional[str] = None) -> str:
     """One line saying what a slot does, for lists."""
     action = slot.action
+    if action == ACTION_SUBMENU and slot.expand:
+        if slot.submenu.strip() == MEDIA_RING:
+            return "Shows the media controls around the ring"
+        return "Shows the %s ring around this one" % slot.submenu
     if action == ACTION_SUBMENU and slot.submenu.strip() == MEDIA_RING:
         return "Opens the media controls"
     if action == ACTION_SUBMENU:
@@ -483,6 +492,8 @@ class SettingsDoc:
                     icon=get(p + "icon", "application-x-executable"),
                     command=get(p + "command"),
                     submenu=get(p + "submenu"),
+                    expand=get(p + "expand").strip().lower()
+                    in ("1", "true", "yes", "on"),
                 )
             )
         return ring
@@ -512,6 +523,8 @@ class SettingsDoc:
         self.parser.set(section, prefix + "icon", slot.icon)
         if slot.submenu.strip():
             self.parser.set(section, prefix + "submenu", slot.submenu.strip())
+            if slot.expand and prefix != "center/":
+                self.parser.set(section, prefix + "expand", "true")
         else:
             self.parser.set(section, prefix + "command", slot.command)
 

@@ -138,6 +138,34 @@ intensity = 40
 A radial slot — or the center — can open another ring via a `submenu` key pointing at a
 `[radial:<id>]` section; sub-rings get a **Back** hub automatically.
 
+### Groups
+
+A slot that opens a ring can instead be a **group**: picking it fans that ring's slots out
+just beyond the main ring, beside the slot, and the main ring stays open. Pick one from
+the fan (a ring in it opens as usual), pick the group again, right-click or click outside
+to fold it. Group anything: a **System** group holding the Window, Workspaces and Power
+rings, an **AI** group holding Claude, ChatGPT and your editor. In the settings window,
+tick *Show around this ring* on a slot that opens a ring; in `config.ini`:
+
+```ini
+[radial]
+8/label = System
+8/submenu = system
+8/expand = true          ; fan [radial:system] out around this ring
+
+[radial:system]
+count = 3
+1/label = Window
+1/submenu = window
+2/label = Workspaces
+2/submenu = workspaces
+3/label = Power
+3/submenu = power
+```
+
+A group slot has a short arc along its outer edge; a fan holds one level, so a group
+inside it opens its ring instead.
+
 Until you set up your own ring, the built-in one offers Applications, Workspaces, Media,
 Screenshot, Window, Power, Terminal and a free slot. Its actions use your desktop's own
 tools: on Cinnamon its menu, workspace actions and session dialogs; on Plasma KRunner and

@@ -287,6 +287,34 @@ def test_workspace_ring_matches_the_overlay():
     assert classify("mx4-workspace move-left") == ACTION_BUILTIN
 
 
+def test_group_slots_round_trip(tmp_path):
+    doc, path = _doc(tmp_path)
+    main = doc.ring(DEFAULT_RING)
+    main.slots.append(
+        Slot("system", "System", "preferences-system", "", "system", True)
+    )
+    main.slots.append(Slot("ai", "AI", "applications-science", "", "ai"))
+    main.center.expand = True  # never written for the center
+    doc.set_ring(main)
+    doc.save()
+    text = path.read_text(encoding="utf-8")
+    n = len(main.slots)
+    assert "%d/submenu = system\n%d/expand = true" % (n - 1, n - 1) in text
+    assert "%d/expand" % n not in text and "center/expand" not in text
+    again = doc.ring(DEFAULT_RING)
+    assert again.slots[-2].expand and not again.slots[-1].expand
+    assert describe(again.slots[-2]) == "Shows the system ring around this one"
+    assert describe(Slot(submenu=MEDIA_RING, expand=True)) == (
+        "Shows the media controls around the ring"
+    )
+    # A slot that stops opening a ring drops the flag.
+    again.slots[-2].submenu = ""
+    again.slots[-2].command = "kitty"
+    doc.set_ring(again)
+    doc.save()
+    assert "%d/expand" % (n - 1) not in path.read_text(encoding="utf-8")
+
+
 def test_screenshot_ring_saves_and_resets(tmp_path):
     doc, path = _doc(tmp_path)
     assert doc.has_ring(SCREENSHOT_RING) and not doc.has_section(SCREENSHOT_RING)

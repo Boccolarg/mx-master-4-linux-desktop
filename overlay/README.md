@@ -156,6 +156,15 @@ ring of `mx4-screenshot` actions; the helper waits for the ring to close before
 taking the picture. The Window ring's `mx4-window` actions likewise wait for the
 focus to return to the window the ring was opened over.
 
+**Groups.** A submenu slot with `expand=true` is a group: committing it calls
+`RadialController::toggleExpansion`, which loads that ring's slots as
+`childSegments` (`expandedIndex` is the group's slot). The QML fans them out on
+a band just outside the ring (outside the volume gauge in a media ring),
+`Math.min(26, 360 / n)` degrees each, centred on the group's slot; the window is
+760 px so the band fits. The pointer highlights the fan through
+`highlightChild`, the main ring keeps working, and `collapse` (right-click, a
+click outside) folds it. A fan holds one level: its groups open as rings.
+
 Action launching uses `QProcess` with an **argv list** (quote-aware split) —
 there is **no shell**, so menu labels/commands cannot inject.
 

@@ -22,6 +22,10 @@ from .model import Ring  # noqa: E402
 _ACCENT_CSS = """
 @define-color mx4_accent %(accent)s;
 switch:checked { background-color: @mx4_accent; border-color: @mx4_accent; }
+check:checked {
+  background-color: @mx4_accent; background-image: none; border-color: @mx4_accent;
+  color: #11111b; -gtk-icon-source: -gtk-icontheme("object-select-symbolic");
+}
 scale highlight {
   background-color: @mx4_accent; background-image: image(@mx4_accent);
   border-color: @mx4_accent;
