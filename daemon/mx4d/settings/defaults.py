@@ -202,8 +202,10 @@ def builtin_ring(
 def media_ring(has_icon: Optional[Has] = None) -> Ring:
     """The built-in Media controls ring (until ``[radial:media]`` exists).
 
-    Volume on the vertical axis, forward actions on the right, backward ones
-    on the left; the center plays or pauses.
+    Mirrored left to right: play/pause on top, then Forward / Back 10 s,
+    Next / Previous and Mute / Show Player down the two sides. The volume has
+    no slots (the gauge and the wheel set it). The center plays or pauses
+    when the ring opens on its own; as a sub-ring it goes back.
     """
     has_icon = has_icon or (lambda name: True)
 
@@ -215,11 +217,10 @@ def media_ring(has_icon: Optional[Has] = None) -> Ring:
         style=MEDIA_STYLE,
         center=slot("playpause", "Play / Pause", "media-playback-start", "play-pause"),
         slots=[
-            slot("volumeup", "Volume Up", "audio-volume-high", "volume-up"),
+            slot("playpause", "Play / Pause", "media-playback-start", "play-pause"),
             slot("forward", "Forward 10 s", "media-seek-forward", "forward"),
             slot("next", "Next", "media-skip-forward", "next"),
             slot("mute", "Mute", "audio-volume-muted", "mute"),
-            slot("volumedown", "Volume Down", "audio-volume-low", "volume-down"),
             slot(
                 "player",
                 "Show Player",

@@ -592,7 +592,13 @@ class RingPage(Gtk.Box):
         self.submenu_combo.append(NEW_RING, "New ring…")
         if slot.submenu:
             self.submenu_combo.set_active_id(slot.submenu)
-        self.hint.set_text(group.hint if kind == ACTION_BUILTIN else HINTS[kind])
+        hint = group.hint if kind == ACTION_BUILTIN else HINTS[kind]
+        if self.sel == 0 and self.ring_id != DEFAULT_RING:
+            hint += (
+                " Opened from another ring, the center goes back; this action is"
+                " used when the ring opens on its own (a hold, or an app's ring)."
+            )
+        self.hint.set_text(hint)
         self.left_button.set_sensitive(self.sel > 1)
         self.right_button.set_sensitive(0 < self.sel < len(self.ring.slots))
         self.remove_button.set_sensitive(self.sel > 0)

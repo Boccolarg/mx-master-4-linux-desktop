@@ -341,7 +341,8 @@ inline QVector<Slot> builtinRing(const Environment &env)
     };
 }
 
-// The Media controls ring's center: play or pause what is playing.
+// The Media controls ring's center when it opens on its own (a hold of the
+// panel): play or pause what is playing. As a sub-ring its hub goes back.
 inline Slot mediaCenter()
 {
     return {QStringLiteral("playpause"), QStringLiteral("Play / Pause"),
@@ -349,8 +350,10 @@ inline Slot mediaCenter()
         mediaCommand(QStringLiteral("play-pause"))};
 }
 
-// The Media controls ring, clockwise from 12 o'clock: volume up and down on
-// the vertical axis, forward actions on the right, backward ones on the left.
+// The Media controls ring, clockwise from 12 o'clock and mirrored left to
+// right: play/pause on top, then Forward 10 s / Back 10 s, Next / Previous and
+// Mute / Show Player down the two sides. The volume has no slots: the gauge
+// around the ring and the wheel set it. As a sub-ring its hub goes back.
 inline QVector<Slot> mediaRing(const Environment &env)
 {
     const auto slot = [](const char *id, const char *label, const QString &icon,
@@ -359,14 +362,12 @@ inline QVector<Slot> mediaRing(const Environment &env)
             mediaCommand(QString::fromLatin1(verb))};
     };
     return {
-        slot("volumeup", "Volume Up", QStringLiteral("audio-volume-high"),
-            "volume-up"),
+        slot("playpause", "Play / Pause",
+            QStringLiteral("media-playback-start"), "play-pause"),
         slot("forward", "Forward 10 s", QStringLiteral("media-seek-forward"),
             "forward"),
         slot("next", "Next", QStringLiteral("media-skip-forward"), "next"),
         slot("mute", "Mute", QStringLiteral("audio-volume-muted"), "mute"),
-        slot("volumedown", "Volume Down", QStringLiteral("audio-volume-low"),
-            "volume-down"),
         slot("player", "Show Player",
             firstIcon(env,
                 {QStringLiteral("go-jump"),

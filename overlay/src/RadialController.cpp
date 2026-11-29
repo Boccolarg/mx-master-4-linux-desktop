@@ -71,11 +71,10 @@ void RadialController::setMenu(const MenuConfig &config)
 
 void RadialController::applyMenu(const MenuConfig &config, bool asSubmenu)
 {
-    // In a sub-ring the center hub becomes "Back" (return to the parent); at
-    // the root it is the configured center action. A media ring keeps its own
-    // center (play/pause) even as a sub-ring: right-click goes back instead.
+    // In every sub-ring the center hub becomes "Back" (return to the parent);
+    // at the root it is the configured center action.
     m_mediaMode = config.isMediaRing();
-    m_center = (asSubmenu && !m_mediaMode)
+    m_center = asSubmenu
         ? MenuItem {QStringLiteral("back"), QStringLiteral("Back"),
               QStringLiteral("go-previous"), QStringLiteral("back"), {}, {}}
         : config.center();

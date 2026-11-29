@@ -146,14 +146,15 @@ The **Media controls** ring opens on a hold of the panel, or from any slot with
 is not focused, and stays open between actions so you can skip several tracks or step the
 volume in a row:
 
-- volume up and down on the vertical axis, Next and Forward 10 s on the right, Previous
-  and Back 10 s on the left, Mute and Show Player below; the hub plays or pauses and
-  shows the cover;
-- the track line on top shows the player; click it to bring the player forward;
+- Play/Pause on top, Forward 10 s and Next on the right, Back 10 s and Previous on the
+  left, Mute and Show Player at the bottom;
+- like every sub-ring, the hub goes back to the ring you came from (right-click and
+  Backspace do too); opened on its own, by a hold, the hub plays or pauses over the cover;
+- the track line on top shows the cover and the song; click it to bring the player
+  forward;
 - the gauge around the ring is the volume: drag it, or turn the **wheel** anywhere on the
   ring; click the level below it to mute; the **thumb wheel** seeks;
-- right-click (or Backspace) goes back to the ring you came from; Escape, a click outside
-  or a tap of the panel closes it.
+- Escape, a click outside or a tap of the panel closes it.
 
 Edit it in the settings window like any ring (it is saved as `[radial:media]`, with
 `style = media`; Reset brings the built-in one back). Any ring with `style = media` behaves

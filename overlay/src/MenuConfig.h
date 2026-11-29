@@ -57,8 +57,8 @@ struct MenuItem
  * hub at the center of any opened sub-ring, so no Back slot is needed.
  *
  * Media rings: "style = media" in a ring's section makes it a media ring (the
- * playing track, a volume gauge, media actions that keep the ring open; its
- * center stays its own action). "submenu = media" opens [radial:media], or
+ * playing track, a volume gauge, media actions that keep the ring open). Like
+ * every sub-ring, its hub goes back. "submenu = media" opens [radial:media], or
  * the built-in Media controls ring when that section is absent; likewise
  * "submenu = screenshot" and the built-in Screenshot ring
  * (defaults::builtinSubRing).
