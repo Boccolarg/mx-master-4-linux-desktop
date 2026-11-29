@@ -167,3 +167,24 @@ def test_save_is_atomic(tmp_path):
     cfg.save(path)
     assert load_config(path).trigger_waveform == "DAMP_COLLISION"
     assert os.listdir(tmp_path) == ["config.ini"]
+
+
+def test_get_level_is_read_on_the_io_worker(tmp_path):
+    class Haptics:
+        def __init__(self, level=None):
+            self.level = level
+
+        def get_level(self):
+            if self.level is None:
+                raise OSError("asleep")
+            return self.level
+
+    d = Mx4Daemon(config=default_config(), config_path=str(tmp_path / "c.ini"))
+    got = []
+    d.haptics = Haptics(25)
+    d._handle_io_item(("get_level", got.append))
+    d.haptics = Haptics(None)
+    d._handle_io_item(("get_level", got.append))
+    d.haptics = None
+    d._handle_io_item(("get_level", got.append))
+    assert got == [25, -1, -1]

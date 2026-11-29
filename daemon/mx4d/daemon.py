@@ -369,6 +369,18 @@ class Mx4Daemon:
 
     def _handle_io_item(self, item: tuple) -> None:
         """Perform one queued device write (runs on the device-I/O worker)."""
+        if item[0] == "get_level":
+            # A read with a caller waiting on the answer: always answer.
+            _, on_done = item
+            level = -1
+            if self.haptics is not None:
+                try:
+                    level = int(self.haptics.get_level())
+                    self._last_level = level
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("could not read the haptic level (%s)", exc)
+            on_done(level)
+            return
         if self.haptics is None:
             return
         try:
@@ -938,6 +950,33 @@ def _make_dbus_service_class():
                 return True
             except Exception:  # noqa: BLE001
                 return False
+
+        @dbus.service.method(
+            DBUS_INTERFACE,
+            in_signature="",
+            out_signature="i",
+            async_callbacks=("reply", "error"),
+        )
+        def GetLevel(self, reply, error):  # noqa: N802 - D-Bus method name
+            """Return the mouse's haptic level (0..100), or -1 if unreadable.
+
+            The level is one setting on the device, shared with the panel's
+            own clicks and with Familiar, so it is read from the mouse rather
+            than from the config. The HID++ read runs on the device-I/O worker
+            and the reply is sent from the mainloop, so the bus never blocks.
+            """
+            from gi.repository import GLib
+
+            def done(level: int) -> None:
+                GLib.idle_add(lambda: reply(int(level)) and False)
+
+            if self._daemon.haptics is None:
+                reply(-1)
+                return
+            try:
+                self._daemon._io_queue.put_nowait(("get_level", done))
+            except Exception:  # noqa: BLE001 - queue full: answer anyway
+                reply(-1)
 
         @dbus.service.method(DBUS_INTERFACE, in_signature="", out_signature="u")
         def GetCapabilities(self):  # noqa: N802 - D-Bus method name
