@@ -1,10 +1,10 @@
-# Code style for the C++/Qt6 overlay (overlay/) and config GUI (config-ui/).
+# Code style for the C++/Qt6 overlay (overlay/) and the shared headers (common/).
 # Matches the hand-written house style: 4-space indent, 80-col, next-line braces
 # for functions/classes/structs, attached braces for control flow, Qt-style
 # `Type *name` pointers. See docs/CODE_STANDARDS.md.
 #
-#   clang-format --dry-run -Werror overlay/src/*.{h,cpp} config-ui/src/*.{h,cpp}
-#   clang-format -i           overlay/src/*.{h,cpp} config-ui/src/*.{h,cpp}
+#   clang-format --dry-run -Werror overlay/src/*.{h,cpp} common/*.h
+#   clang-format -i           overlay/src/*.{h,cpp} common/*.h
 ---
 Language: Cpp
 BasedOnStyle: WebKit

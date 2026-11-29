@@ -78,7 +78,7 @@ Once installed and started (autostart, or `mx4d &`):
 Commands:
 
 ```bash
-mx4-config      # settings GUI (sources, waveforms, radial menu, intensity)
+mx4-config      # settings window: rings, app rings, haptics, gestures
 mx4-radial      # run the overlay by hand; --demo shows the ring standalone
 mx4d --verbose  # run the daemon in the foreground
 ```
@@ -100,9 +100,12 @@ Familiar restarts later. On Cinnamon, `mx4-session-start` also starts an enabled
 
 ## Configuration
 
-Settings live in `~/.config/mx4desktop/config.ini` (created on first run) and are also
-editable from the `mx4-config` GUI. The daemon applies changes to the file within a
-second, no restart needed. Highlights:
+Settings live in `~/.config/mx4desktop/config.ini` (created on first run). The
+**MX Master 4 Settings** window (`mx4-config`, GTK 3) edits them: the main ring and app
+rings with a live preview, apps picked from your menu, shortcuts recorded by pressing them,
+haptics and the thumb-panel gestures. It follows your desktop theme; `[settings] accent =
+#89b4fa` gives it a different accent. Changes are saved as you make them and the daemon
+applies them within a second, no restart needed. Highlights:
 
 ```ini
 [trigger]

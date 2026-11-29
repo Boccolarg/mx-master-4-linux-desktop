@@ -21,7 +21,7 @@ if [[ ! -x "${QMLLINT}" ]]; then
 fi
 
 status=0
-for dir in "${HERE}/overlay/qml" "${HERE}/config-ui/qml"; do
+for dir in "${HERE}/overlay/qml"; do
     for file in "${dir}"/*.qml; do
         out="$("${QMLLINT}" -I "${dir}" "${file}" 2>&1)"
         if grep -E -q "${FATAL}" <<<"${out}"; then

@@ -2,9 +2,10 @@
 Type=Application
 Name=MX Master 4 Settings
 GenericName=Mouse Haptics & Actions Ring
-Comment=Configure MX Master 4 native haptics and the Actions Ring radial menu
+Comment=Configure the MX Master 4 Actions Ring, app rings and haptics
 Exec=mx4-config
 Icon=input-mouse
 Terminal=false
-Categories=Settings;HardwareSettings;Qt;
+Categories=Settings;HardwareSettings;GTK;
 Keywords=mouse;logitech;mx;haptics;actions ring;radial;
+StartupWMClass=mx4-config

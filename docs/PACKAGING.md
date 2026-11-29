@@ -66,9 +66,9 @@ Package names were cross-checked against the live Debian package database.
 
 - **Build-Depends:** `build-essential`, `debhelper`, `cmake`, `ninja-build`, `pkg-config`,
   `qt6-base-dev`, `qt6-declarative-dev`, `liblayershellqtinterface-dev`, `python3`.
-- **Runtime Depends:** `python3` + `python3-dbus`, `python3-gi`, `python3-xlib`; the QML
-  modules including `qml6-module-qtquick-templates` (required by the `mx4-config`
-  `QtQuick.Controls` QML); `dbus-bin | dbus` (`dbus-send` lives in `dbus-bin` on trixie, `dbus`
+- **Runtime Depends:** `python3` + `python3-dbus`, `python3-gi`, `python3-gi-cairo`,
+  `gir1.2-gtk-3.0` (the `mx4-config` settings window is Python + GTK 3), `python3-xlib`; the
+  overlay's QML modules including `qml6-module-qtquick-templates`; `dbus-bin | dbus` (`dbus-send` lives in `dbus-bin` on trixie, `dbus`
   on bookworm); and `liblayershellqtinterface6 | liblayershellqtinterface5` (trixie ships 6.x,
   bookworm/Ubuntu 24.04 ship 5.x).
 - **Recommends:** `qdbus-qt6` (provides `/usr/bin/qdbus6` on trixie/Ubuntu — the fast
