@@ -6,10 +6,11 @@ import QtQuick.Shapes
 // click cancels; right-click / Backspace goes back to the parent ring.
 // "Radial" is the RadialController context property from C++.
 //
-// A media ring (Radial.mediaMode) also shows the playing track ("Media", the
-// MprisController) above the ring, its cover in the hub, and a volume gauge
-// ("Volume", the VolumeController) around it: drag the gauge or turn the
-// wheel to change the volume, tilt or turn the thumb wheel to seek.
+// A media ring (Radial.mediaMode) also shows the playing track and its cover
+// ("Media", the MprisController) above the ring, and a volume gauge ("Volume",
+// the VolumeController) around it: drag the gauge or turn the wheel to change
+// the volume, tilt or turn the thumb wheel to seek. Opened on its own, its hub
+// plays or pauses over the cover; as a sub-ring the hub goes back.
 Rectangle {
     id: root
     color: "transparent"
@@ -111,9 +112,16 @@ Rectangle {
                 property real gap: 3
                 startAngle: (-90 - (360 / n) / 2) + index * (360 / n) + gap / 2
                 sweep: (360 / n) - gap
-                label: (root.media && modelData.verb === "mute" && Volume.muted)
-                       ? "Unmute" : modelData.label
-                iconName: modelData.icon
+                // Play/Pause and Mute say what a click will do now.
+                label: !root.media ? modelData.label
+                       : modelData.verb === "mute" && Volume.muted ? "Unmute"
+                       : modelData.verb === "play-pause"
+                         ? (Media.playing ? "Pause" : "Play")
+                       : modelData.label
+                iconName: root.media && modelData.verb === "play-pause"
+                          ? (Media.playing ? "media-playback-pause"
+                                           : "media-playback-start")
+                          : modelData.icon
                 highlighted: Radial.highlightedIndex === index
                 fillAlpha: ringOpacity
                 contentOpacity: root.contentOpacity
@@ -136,12 +144,15 @@ Rectangle {
             border.width: Radial.centerHighlighted ? 2.5 : 1.0
             Behavior on color { ColorAnimation { duration: 120 } }
 
-            // A media ring's hub shows the cover, clipped to the circle.
+            // A media ring's play/pause hub shows the cover, clipped to the
+            // circle (not a Back hub).
             Canvas {
                 id: cover
                 anchors.fill: parent
-                visible: root.media && hasArt
-                property string src: root.media && Media.available ? Media.artUrl : ""
+                readonly property bool wanted: root.media
+                                               && Radial.centerVerb === "play-pause"
+                visible: wanted && hasArt
+                property string src: wanted && Media.available ? Media.artUrl : ""
                 property bool hasArt: false
                 onSrcChanged: {
                     hasArt = false;
@@ -312,11 +323,27 @@ Rectangle {
                 id: trackRow
                 anchors.centerIn: parent
                 spacing: 8
-                Image {
+                // The cover, or the player's icon when there is none.
+                Item {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 18; height: 18
+                    width: 24; height: 24
                     visible: Media.available
-                    source: Media.available ? "image://theme/" + Media.playerIcon : ""
+                    Image {
+                        id: thumb
+                        anchors.fill: parent
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: false
+                        sourceSize: Qt.size(48, 48)
+                        source: Media.available ? Media.artUrl : ""
+                        visible: status === Image.Ready
+                    }
+                    Image {
+                        anchors.centerIn: parent
+                        width: 18; height: 18
+                        source: Media.available ? "image://theme/" + Media.playerIcon : ""
+                        visible: thumb.status !== Image.Ready
+                    }
                 }
                 Text {
                     id: trackText

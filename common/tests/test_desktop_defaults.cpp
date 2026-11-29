@@ -171,16 +171,18 @@ int main(int argc, char **argv)
         verbs << mediaVerb(slot.argv);
     }
     check("media ring order", verbs.join(' '),
-        "volume-up forward next mute volume-down raise previous rewind");
+        "play-pause forward next mute raise previous rewind");
     check("media center", mediaVerb(mediaCenter().argv), "play-pause");
     check("player icon from theme", slotField(media, "player", &Slot::icon),
         "go-jump");
+    // Every action but the volume steps, which the gauge and the wheel cover.
     QStringList all = verbs;
-    all << mediaVerb(mediaCenter().argv);
     all.sort();
     QStringList known = mediaVerbs();
+    known.removeAll(QStringLiteral("volume-up"));
+    known.removeAll(QStringLiteral("volume-down"));
     known.sort();
-    check("media ring uses every action", all.join(' '), known.join(' '));
+    check("media ring uses every other action", all.join(' '), known.join(' '));
 
     // The built-in Screenshot ring: saves on the right, copies mirrored on
     // the left, every action the helper knows except the timer.

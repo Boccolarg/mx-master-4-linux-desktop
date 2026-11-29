@@ -158,7 +158,7 @@ def test_media_ring_is_built_in_until_saved(tmp_path):
     text = path.read_text(encoding="utf-8")
     assert "[radial:media]\nstyle = media\n" in text
     saved = doc.ring(MEDIA_RING)
-    assert saved.style == "media" and len(saved.slots) == 7
+    assert saved.style == "media" and len(saved.slots) == 6
     assert saved.center.command == "mx4-media play-pause"
     doc.delete_ring(MEDIA_RING)  # a reset: back to the built-in ring
     assert doc.has_ring(MEDIA_RING) and not doc.has_section(MEDIA_RING)
@@ -170,20 +170,20 @@ def test_media_ring_matches_the_overlay():
     assert ring.id == MEDIA_RING and ring.style == "media"
     assert ring.center.command == "mx4-media play-pause"
     actions = [media_of(s.command) for s in ring.slots]
-    # Clockwise from 12 o'clock, as mediaRing() in common/DesktopDefaults.h.
+    # Clockwise from 12 o'clock, as mediaRing() in common/DesktopDefaults.h:
+    # play/pause on top, then mirrored pairs; no volume slots (the gauge).
     assert actions == [
-        "volume-up",
+        "play-pause",
         "forward",
         "next",
         "mute",
-        "volume-down",
         "raise",
         "previous",
         "rewind",
     ]
-    assert set(actions) | {"play-pause"} == set(MEDIA_ACTIONS)
+    assert set(actions) | {"volume-up", "volume-down"} == set(MEDIA_ACTIONS)
     assert all(s.action == ACTION_BUILTIN for s in ring.slots)
-    assert ring.slots[5].icon == "go-jump"
+    assert ring.slots[4].icon == "go-jump"
 
 
 def test_screenshot_ring_matches_the_overlay():
