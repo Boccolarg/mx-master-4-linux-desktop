@@ -102,6 +102,8 @@ int main(int argc, char **argv)
     check("media slot opens the media ring",
         slotField(cRing, "media", &Slot::submenu), "media");
     check("media slot runs nothing", slotCommand(cRing, "media"), "");
+    check("screenshot slot opens the screenshot ring",
+        slotField(cRing, "screenshot", &Slot::submenu), "screenshot");
     check("menu icon from theme", slotField(cRing, "appmenu", &Slot::icon),
         "app-launcher");
     check("workspace icon from theme",
@@ -179,6 +181,46 @@ int main(int argc, char **argv)
     QStringList known = mediaVerbs();
     known.sort();
     check("media ring uses every action", all.join(' '), known.join(' '));
+
+    // The built-in Screenshot ring: saves on the right, copies mirrored on
+    // the left, every action the helper knows except the timer.
+    const QVector<Slot> shots = screenshotRing(fakeEnv(Desktop::Cinnamon, {}));
+    QStringList shotVerbs;
+    for (const Slot &slot : shots) {
+        check("screenshot helper " + slot.id, slot.argv.value(0),
+            "mx4-screenshot");
+        shotVerbs << slot.argv.value(1);
+    }
+    check("screenshot ring order", shotVerbs.join(' '),
+        "tool area window screen folder screen-copy window-copy area-copy");
+    check("screenshot center", screenshotCenter().argv.join(' '),
+        "mx4-screenshot area");
+    QStringList knownShots = screenshotVerbs();
+    knownShots.removeAll(QStringLiteral("timer"));
+    knownShots.sort();
+    shotVerbs.sort();
+    check("screenshot ring covers the actions", shotVerbs.join(' '),
+        knownShots.join(' '));
+
+    // Built-in sub-rings by id.
+    Slot center;
+    QVector<Slot> segments;
+    QString style = QStringLiteral("stale");
+    const Environment env = fakeEnv(Desktop::Cinnamon, {});
+    check("media is built in",
+        builtinSubRing("media", env, &center, &segments, &style) ? "yes" : "no",
+        "yes");
+    check("media style", style, "media");
+    check("screenshot is built in",
+        builtinSubRing("screenshot", env, &center, &segments, &style) ? "yes"
+                                                                      : "no",
+        "yes");
+    check("screenshot style", style, "");
+    check("screenshot ring size", QString::number(segments.size()), "8");
+    check("other ids are not",
+        builtinSubRing("vscode", env, &center, &segments, &style) ? "yes"
+                                                                  : "no",
+        "no");
 
     // joinCommand round-trips through QProcess::splitCommand.
     const QStringList tricky

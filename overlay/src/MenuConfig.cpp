@@ -81,15 +81,21 @@ void MenuConfig::loadBuiltinDefault()
     }
 }
 
-void MenuConfig::loadBuiltinMedia()
+bool MenuConfig::loadBuiltinSubRing()
 {
     const defaults::Environment env;
-    m_style = QString::fromLatin1(defaults::kMediaStyle);
-    m_center = itemFromSlot(defaults::mediaCenter());
+    defaults::Slot center;
+    QVector<defaults::Slot> segments;
+    if (!defaults::builtinSubRing(
+            m_menuId, env, &center, &segments, &m_style)) {
+        return false;
+    }
+    m_center = itemFromSlot(center);
     m_segments.clear();
-    for (const defaults::Slot &slot : defaults::mediaRing(env)) {
+    for (const defaults::Slot &slot : segments) {
         m_segments.push_back(itemFromSlot(slot));
     }
+    return true;
 }
 
 bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
@@ -167,9 +173,7 @@ bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
         // menu is still useful.
         const MenuItem keepCenter = m_center;
         const QString keepStyle = m_style;
-        if (m_menuId == QLatin1String(defaults::kMediaRing)) {
-            loadBuiltinMedia();
-        } else {
+        if (!loadBuiltinSubRing()) {
             loadBuiltinDefault();
         }
         m_center = keepCenter;
@@ -181,11 +185,8 @@ bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
 void MenuConfig::loadFromIniOrDefault()
 {
     const QString path = configPath();
-    const bool media = m_menuId == QLatin1String(defaults::kMediaRing);
     if (!QFileInfo::exists(path)) {
-        if (media) {
-            loadBuiltinMedia();
-        } else {
+        if (!loadBuiltinSubRing()) {
             loadBuiltinDefault();
         }
         return;
@@ -195,16 +196,15 @@ void MenuConfig::loadFromIniOrDefault()
 
     // A non-"default" menu id selects [radial:<id>] first; "default" (or a
     // missing per-id section) falls back to [radial], then the built-in
-    // default. "media" without a section of its own is the built-in Media
-    // controls ring.
+    // default. "media" and "screenshot" without a section of their own are
+    // the built-in rings (defaults::builtinSubRing).
     if (!m_menuId.isEmpty() && m_menuId != QLatin1String("default")) {
         const QString idGroup =
             QStringLiteral("radial:") + m_menuId;
         if (loadFromGroup(ini, idGroup)) {
             return;
         }
-        if (media) {
-            loadBuiltinMedia();
+        if (loadBuiltinSubRing()) {
             return;
         }
     }

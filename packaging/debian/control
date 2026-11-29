@@ -38,6 +38,9 @@ Depends: ${shlibs:Depends},
          dbus-bin | dbus
 Recommends: liblayershellqtinterface6 | liblayershellqtinterface5,
             wireplumber | pulseaudio-utils,
+            gnome-screenshot | kde-spectacle | xfce4-screenshooter,
+            libnotify-bin,
+            xdg-user-dirs,
             xdotool,
             x11-utils,
             gir1.2-xapp-1.0
@@ -59,7 +62,8 @@ Description: Native haptics and Actions Ring for the Logitech MX Master 4
  Small shell helpers are also installed: mx4-show (ask the daemon to open the
  ring over D-Bus, bindable to any hotkey) and mx4-media (play/pause, skip,
  seek and show the active MPRIS player via dbus-send, and step the volume via
- wpctl or pactl; no playerctl).
+ wpctl or pactl; no playerctl) and mx4-screenshot (area, window or screen,
+ saved or copied, through the desktop's own screenshot tool).
  .
  The package is init-agnostic: it ships a portable XDG autostart entry that
  starts the daemon on any init (systemd, OpenRC, runit, s6) and additionally

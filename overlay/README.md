@@ -129,6 +129,7 @@ The built-in ring (shown until you configure one) is desktop-aware too, from
 | Applications | menu (Super, via `xdotool`) | `krunner` | `rofi`, `ulauncher`, … |
 | Next desktop | `org.Cinnamon.switchWorkspaceRight` | KWin `nextDesktop` | `xdotool set_desktop --relative 1` |
 | Media | opens the Media controls ring | same | same |
+| Screenshot | opens the Screenshot ring (`mx4-screenshot`) | same | same |
 | Lock Screen | `cinnamon-screensaver-command --lock` | `loginctl lock-session` | `loginctl lock-session` |
 | Terminal | `x-terminal-emulator` | `x-terminal-emulator`, `konsole` | `x-terminal-emulator`, … |
 
@@ -144,6 +145,13 @@ the thumb wheel seeks, and right-click / Backspace goes back. Its slots whose
 command is `mx4-media <action>` (or the older `mx4-playpause`) run inside the
 overlay — MPRIS through `MprisController`, volume through `VolumeController`
 (`wpctl`, else `pactl`) — and keep the ring open, except `raise`.
+
+**Built-in sub-rings.** `media` and `screenshot` ship built in
+(`builtinSubRing()` in `common/DesktopDefaults.h`, mirrored by the settings
+window's `defaults.py`): a `submenu` naming one opens `[radial:<id>]` when the
+config has it, otherwise the built-in ring. The Screenshot ring is an ordinary
+ring of `mx4-screenshot` actions; the helper waits for the ring to close before
+taking the picture.
 
 Action launching uses `QProcess` with an **argv list** (quote-aware split) —
 there is **no shell**, so menu labels/commands cannot inject.

@@ -59,7 +59,9 @@ struct MenuItem
  * Media rings: "style = media" in a ring's section makes it a media ring (the
  * playing track, a volume gauge, media actions that keep the ring open; its
  * center stays its own action). "submenu = media" opens [radial:media], or
- * the built-in Media controls ring when that section is absent.
+ * the built-in Media controls ring when that section is absent; likewise
+ * "submenu = screenshot" and the built-in Screenshot ring
+ * (defaults::builtinSubRing).
  */
 class MenuConfig
 {
@@ -93,7 +95,8 @@ private:
     bool loadFromGroup(const RawIni &ini, const QString &groupName);
     void loadFromIniOrDefault();
     void loadBuiltinDefault();
-    void loadBuiltinMedia();
+    // A built-in sub-ring (media, screenshot) for m_menuId; false if none.
+    bool loadBuiltinSubRing();
 
     QString m_menuId;
     QString m_style;

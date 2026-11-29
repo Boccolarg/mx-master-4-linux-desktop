@@ -8,23 +8,26 @@ from gi.repository import Gdk, Gtk, Pango
 
 from . import dialogs
 from .context import Context
-from .defaults import builtin_ring, media_ring
+from .defaults import builtin_ring, builtin_sub_ring
 from .icontint import parse_color
 from .model import (
     ACTION_APP,
+    ACTION_BUILTIN,
     ACTION_COMMAND,
-    ACTION_MEDIA,
     ACTION_SHORTCUT,
     ACTION_SUBMENU,
+    BUILTIN_RINGS,
     DEFAULT_RING,
-    MEDIA_ACTIONS,
-    MEDIA_RING,
+    GROUPS,
+    MEDIA_GROUP,
+    ActionGroup,
     Ring,
     Slot,
     app_command,
+    builtin_command,
+    builtin_of,
     describe,
-    media_command,
-    media_of,
+    group_by_id,
     shortcut_command,
     shortcut_label,
     shortcut_of,
@@ -34,22 +37,21 @@ from .widgets import RingPreview, card, icon_image, page_header, setting_row
 KIND_LABELS = (
     (ACTION_APP, "Open app"),
     (ACTION_SHORTCUT, "Shortcut"),
-    (ACTION_MEDIA, "Media"),
+    (ACTION_BUILTIN, "Built-in"),
     (ACTION_COMMAND, "Command"),
     (ACTION_SUBMENU, "Submenu"),
 )
 HINTS = {
     ACTION_APP: "Picked from your app menu, so there is no command to type.",
     ACTION_SHORTCUT: "Sent to the app once the ring has closed.",
-    ACTION_MEDIA: "Controls whatever is playing, even when it is not focused. "
-    "The media controls ring stays open between actions.",
+    ACTION_BUILTIN: "Actions that come with the ring: media controls and screenshots.",
     ACTION_COMMAND: "Runs without a shell: quotes group words, nothing else is "
     "special.",
     ACTION_SUBMENU: "Opens another ring; its center goes back.",
 }
 NEW_RING = "\x00new"
-# The Media slot's "all media controls" choice: opens the Media controls ring.
-MEDIA_ALL = "\x00ring"
+# A built-in group's "every action" choice: opens the group's ring.
+ALL_ACTIONS = "\x00ring"
 
 
 class RingPage(Gtk.Box):
@@ -262,12 +264,18 @@ class RingPage(Gtk.Box):
         box.pack_start(record, False, False, 0)
         self.detail.add_named(box, ACTION_SHORTCUT)
         # Media
-        self.media_combo = Gtk.ComboBoxText()
-        self.media_combo.append(MEDIA_ALL, "All media controls (a ring)")
-        for key, text in MEDIA_ACTIONS.items():
-            self.media_combo.append(key, text)
-        self.media_combo.connect("changed", self._on_media)
-        self.detail.add_named(self.media_combo, ACTION_MEDIA)
+        # Built-in: a group (Media, Screenshot), then one of its actions or
+        # all of them as a ring.
+        box = Gtk.Box(spacing=8)
+        self.group_combo = Gtk.ComboBoxText()
+        for group in GROUPS:
+            self.group_combo.append(group.id, group.label)
+        self.group_combo.connect("changed", self._on_group)
+        self.builtin_combo = Gtk.ComboBoxText()
+        self.builtin_combo.connect("changed", self._on_builtin)
+        box.pack_start(self.group_combo, False, False, 0)
+        box.pack_start(self.builtin_combo, True, True, 0)
+        self.detail.add_named(box, ACTION_BUILTIN)
         # Command
         self.command_entry = Gtk.Entry(
             placeholder_text="A command, e.g. gnome-screenshot -i"
@@ -301,13 +309,13 @@ class RingPage(Gtk.Box):
         if self.ring_id == DEFAULT_RING and not self.ring.slots:
             # Nothing configured yet: start from the ring the overlay shows.
             self.ring = builtin_ring(has_icon=has_icon)
-        elif self.ring_id == MEDIA_RING and not self.ring.slots:
-            self.ring = media_ring(has_icon=has_icon)
+        elif self.ring_id in BUILTIN_RINGS and not self.ring.slots:
+            self.ring = builtin_sub_ring(self.ring_id, has_icon=has_icon)
         self._fill_ring_combo()
-        # The media ring cannot be deleted, only reset to the built-in one.
+        # A built-in ring cannot be deleted, only reset to the built-in one.
         self.delete_ring_button.set_sensitive(
             self.ring_id != DEFAULT_RING
-            and (self.ring_id != MEDIA_RING or doc.has_section(MEDIA_RING))
+            and (self.ring_id not in BUILTIN_RINGS or doc.has_section(self.ring_id))
         )
         self._load_look()
         self._fill_slots()
@@ -337,8 +345,8 @@ class RingPage(Gtk.Box):
         if self.ring_id == DEFAULT_RING:
             return
         apps = self.ctx.doc.apps_using(self.ring_id)
-        media = self.ring_id == MEDIA_RING
-        text = ("Reset the %s?" if media else "Delete the %s?") % self.ctx.ring_label(
+        builtin = self.ring_id in BUILTIN_RINGS
+        text = ("Reset the %s?" if builtin else "Delete the %s?") % self.ctx.ring_label(
             self.ring_id
         )
         dialog = Gtk.MessageDialog(
@@ -348,8 +356,8 @@ class RingPage(Gtk.Box):
             buttons=Gtk.ButtonsType.NONE,
             text=text,
         )
-        if media:
-            secondary = "It goes back to the built-in media controls."
+        if builtin:
+            secondary = "It goes back to the one that comes with the ring."
         elif apps:
             secondary = "Apps that use it go back to the main ring."
         else:
@@ -358,7 +366,7 @@ class RingPage(Gtk.Box):
         dialog.add_buttons(
             "Cancel",
             Gtk.ResponseType.CANCEL,
-            "Reset" if media else "Delete",
+            "Reset" if builtin else "Delete",
             Gtk.ResponseType.OK,
         )
         dialog.get_widget_for_response(
@@ -367,8 +375,8 @@ class RingPage(Gtk.Box):
         if dialog.run() == Gtk.ResponseType.OK:
             self.ctx.doc.delete_ring(self.ring_id)
             self.ctx.changed()
-            # A reset media ring stays on screen, now the built-in one.
-            self.ring_id = MEDIA_RING if media else DEFAULT_RING
+            # A reset built-in ring stays on screen, now the built-in one.
+            self.ring_id = self.ring_id if builtin else DEFAULT_RING
             self.ctx.rings_changed()
             self.show_ring(self.ring_id)
         dialog.destroy()
@@ -542,10 +550,10 @@ class RingPage(Gtk.Box):
     def _kind(self, slot: Slot) -> str:
         """The action as the editor shows it: a command that just starts an
         installed app (``kitty``, a flatpak launcher) counts as Open app, and
-        opening the Media controls ring counts as Media."""
+        opening a built-in ring (Media controls, Screenshot) counts as Built-in."""
         kind = slot.action
-        if kind == ACTION_SUBMENU and slot.submenu.strip() == MEDIA_RING:
-            return ACTION_MEDIA
+        if kind == ACTION_SUBMENU and slot.submenu.strip() in BUILTIN_RINGS:
+            return ACTION_BUILTIN
         if kind == ACTION_COMMAND and slot.command.strip():
             if self.ctx.apps.for_command(slot.command) is not None:
                 return ACTION_APP
@@ -563,7 +571,7 @@ class RingPage(Gtk.Box):
         titles = {
             ACTION_APP: "App",
             ACTION_SHORTCUT: "Keys",
-            ACTION_MEDIA: "Media",
+            ACTION_BUILTIN: "Built-in",
             ACTION_COMMAND: "Command",
             ACTION_SUBMENU: "Ring",
         }
@@ -572,12 +580,9 @@ class RingPage(Gtk.Box):
         self.app_name.set_text(app.name if app else (slot.command or "No app chosen"))
         keys = shortcut_of(slot.command) if kind == ACTION_SHORTCUT else ""
         self.keys_label.set_text(shortcut_label(keys) if keys else "Not set")
-        if slot.submenu.strip() == MEDIA_RING:
-            self.media_combo.set_active_id(MEDIA_ALL)
-        else:
-            self.media_combo.set_active_id(
-                media_of(slot.command) if kind == ACTION_MEDIA else "play-pause"
-            )
+        group = self._group_of(slot) or MEDIA_GROUP
+        self.group_combo.set_active_id(group.id)
+        self._fill_builtin(group, slot)
         if self.command_entry.get_text() != slot.command:
             self.command_entry.set_text(slot.command if kind == ACTION_COMMAND else "")
         self.submenu_combo.remove_all()
@@ -587,7 +592,7 @@ class RingPage(Gtk.Box):
         self.submenu_combo.append(NEW_RING, "New ring…")
         if slot.submenu:
             self.submenu_combo.set_active_id(slot.submenu)
-        self.hint.set_text(HINTS[kind])
+        self.hint.set_text(group.hint if kind == ACTION_BUILTIN else HINTS[kind])
         self.left_button.set_sensitive(self.sel > 1)
         self.right_button.set_sensitive(0 < self.sel < len(self.ring.slots))
         self.remove_button.set_sensitive(self.sel > 0)
@@ -627,16 +632,9 @@ class RingPage(Gtk.Box):
             ok = self._choose_app()
         elif kind == ACTION_SHORTCUT:
             ok = self._record()
-        elif kind == ACTION_MEDIA:
-            # All of them by default: the Media controls ring.
-            slot.command = ""
-            slot.submenu = MEDIA_RING
-            if slot.label in ("", "New slot", "Custom") or slot.label.startswith(
-                "Slot "
-            ):
-                slot.label = "Media"
-            if slot.icon in ("list-add", "application-x-executable"):
-                slot.icon = "applications-multimedia"
+        elif kind == ACTION_BUILTIN:
+            # All media controls by default: the Media controls ring.
+            self._use_group(slot, MEDIA_GROUP)
         elif kind == ACTION_COMMAND:
             slot.command = ""
         elif kind == ACTION_SUBMENU:
@@ -684,15 +682,66 @@ class RingPage(Gtk.Box):
         self._commit()
         return True
 
-    def _on_media(self, combo) -> None:
-        action = combo.get_active_id()
-        if self._updating or action is None:
+    # built-in actions -------------------------------------------------------
+    def _group_of(self, slot: Slot) -> Optional[ActionGroup]:
+        """The built-in group a slot uses (its ring or one of its actions)."""
+        if slot.submenu.strip() in BUILTIN_RINGS:
+            return group_by_id(slot.submenu.strip())
+        found = builtin_of(slot.command)
+        return found[0] if found else None
+
+    def _fill_builtin(self, group: ActionGroup, slot: Slot) -> None:
+        self.builtin_combo.remove_all()
+        self.builtin_combo.append(ALL_ACTIONS, group.ring_label)
+        for key, text in group.actions.items():
+            self.builtin_combo.append(key, text)
+        found = builtin_of(slot.command)
+        if slot.submenu.strip() == group.id or not found or found[0] is not group:
+            self.builtin_combo.set_active_id(ALL_ACTIONS)
+        else:
+            self.builtin_combo.set_active_id(found[1])
+
+    def _use_group(
+        self, slot: Slot, group: ActionGroup, previous: Optional[ActionGroup] = None
+    ) -> None:
+        """Point a slot at a group's ring, renaming it if it had a stock name."""
+        slot.command, slot.submenu = "", group.id
+        stock_labels = {"", "New slot", "Custom"}
+        if previous is not None:
+            stock_labels.add(previous.slot_label)
+        if slot.label in stock_labels or slot.label.startswith("Slot "):
+            slot.label = group.slot_label
+        stock_icons = {"list-add", "application-x-executable"}
+        if previous is not None:
+            stock_icons.update(previous.slot_icons)
+        if slot.icon in stock_icons:
+            theme = Gtk.IconTheme.get_default()
+            slot.icon = next(
+                (icon for icon in group.slot_icons if theme.has_icon(icon)),
+                group.slot_icons[0],
+            )
+
+    def _on_group(self, combo) -> None:
+        group = group_by_id(combo.get_active_id() or "")
+        if self._updating or group is None:
             return
         slot = self._current()
-        if action == MEDIA_ALL:
-            slot.command, slot.submenu = "", MEDIA_RING
+        previous = self._group_of(slot)
+        if group is previous:
+            return
+        self._use_group(slot, group, previous)
+        self._commit()
+
+    def _on_builtin(self, combo) -> None:
+        action = combo.get_active_id()
+        group = group_by_id(self.group_combo.get_active_id() or "")
+        if self._updating or action is None or group is None:
+            return
+        slot = self._current()
+        if action == ALL_ACTIONS:
+            slot.command, slot.submenu = "", group.id
         else:
-            slot.command, slot.submenu = media_command(action), ""
+            slot.command, slot.submenu = builtin_command(group, action), ""
         self._commit()
 
     def _on_command(self, entry) -> None:

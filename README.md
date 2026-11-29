@@ -25,6 +25,8 @@ notifications and window focus. Works on **Cinnamon** (X11), **KDE Plasma 6** an
 - **Flick-to-pick** — press and slide the thumb to aim a segment; release to run it
 - **Media controls** — a ring for play/pause, skip, seek and volume, with the cover, the
   track and a volume gauge; it stays open between actions
+- **Screenshots** — a ring for an area, a window or the screen, saved or copied, through
+  your desktop's own screenshot tool
 - **Native haptics** — real motor feedback on notifications, window focus, and menu nav
 - **No cloud, no root** — local daemon over HID++ 2.0; one udev rule is the only sudo
 
@@ -133,14 +135,14 @@ A radial slot — or the center — can open another ring via a `submenu` key po
 `[radial:<id>]` section; sub-rings get a **Back** hub automatically.
 
 Until you set up your own ring, the built-in one offers Applications, Next Workspace,
-Media, Lock Screen, Terminal and a free slot, using your desktop's own tools: on
+Media, Screenshot, Lock Screen, Terminal and a free slot, using your desktop's own tools: on
 Cinnamon its menu, workspace switch and screensaver; on Plasma KRunner and KWin.
 
 ### Media controls
 
 The **Media controls** ring opens on a hold of the panel, or from any slot with
-`submenu = media` (the built-in ring's **Media** slot; in the settings window, a Media
-slot set to *All media controls*). It controls whatever is playing, even when the player
+`submenu = media` (the built-in ring's **Media** slot; in the settings window, a
+*Built-in* slot set to Media, *All media controls*). It controls whatever is playing, even when the player
 is not focused, and stays open between actions so you can skip several tracks or step the
 volume in a row:
 
@@ -158,6 +160,27 @@ Edit it in the settings window like any ring (it is saved as `[radial:media]`, w
 the same way. Media slots elsewhere run the `mx4-media` helper (`play-pause`, `next`,
 `previous`, `forward`, `rewind`, `volume-up`, `volume-down`, `mute`, `raise`), which you can
 also bind to keyboard shortcuts. The volume goes through `wpctl` (PipeWire) or `pactl`.
+
+### Screenshots
+
+The **Screenshot** ring opens from any slot with `submenu = screenshot` (the built-in
+ring's **Screenshot** slot; in the settings window, a *Built-in* slot set to Screenshot,
+*All screenshot actions*):
+
+- **Area**, **Window** and **Screen** on the right save the shot;
+- **Copy area**, **Copy window** and **Copy screen** on the left, at the same heights, put
+  it on the clipboard instead;
+- **More options** on top opens the screenshot app; **Open folder** at the bottom opens
+  where shots are saved.
+
+A notification shows each shot, with buttons to open it or its folder. The ring is out
+of the way before the picture is taken. The work is done by the `mx4-screenshot` helper
+(`area`, `window`, `screen`, the same with `-copy`, `timer` for the screen in 5 seconds,
+`tool`, `folder`), which you can also bind to keyboard shortcuts. It uses your desktop's
+own tool: `gnome-screenshot` (Cinnamon), Spectacle (Plasma) or `xfce4-screenshooter`;
+with `gnome-screenshot`, shots keep its folder and file names, and copies need `xclip`.
+Like the media ring, it is saved as `[radial:screenshot]` once you edit it, and Reset
+brings the built-in one back.
 
 ### Per-app rings
 

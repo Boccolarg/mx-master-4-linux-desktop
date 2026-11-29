@@ -13,8 +13,9 @@ A ring is ``[radial]`` (id ``default``) or ``[radial:<id>]``::
     1/id, 1/label, 1/icon, 1/command, 1/submenu   ... up to N
 
 A slot's action is stored as a command line (no shell) or a ``submenu``; the
-window shows it as one of the ACTION_* kinds below. ``media`` is the built-in
-Media controls ring until the file has a ``[radial:media]`` of its own.
+window shows it as one of the ACTION_* kinds below. Built-in actions come in
+groups (GROUPS: media, screenshot), each run by its shipped helper and each with
+a built-in ring of the same id, used until the file has a ``[radial:<id>]``.
 """
 
 from __future__ import annotations
@@ -33,10 +34,16 @@ APP_RINGS_SECTION = "app_rings"
 
 ACTION_APP = "app"
 ACTION_SHORTCUT = "shortcut"
-ACTION_MEDIA = "media"
+ACTION_BUILTIN = "builtin"
 ACTION_COMMAND = "command"
 ACTION_SUBMENU = "submenu"
-ACTIONS = (ACTION_APP, ACTION_SHORTCUT, ACTION_MEDIA, ACTION_COMMAND, ACTION_SUBMENU)
+ACTIONS = (
+    ACTION_APP,
+    ACTION_SHORTCUT,
+    ACTION_BUILTIN,
+    ACTION_COMMAND,
+    ACTION_SUBMENU,
+)
 
 # Media actions run the shipped mx4-media helper (MPRIS and the sound server,
 # no playerctl), or inside the overlay in a media ring. Keep in step with
@@ -55,6 +62,72 @@ MEDIA_ACTIONS = {
 # Older spellings the helper still accepts.
 _MEDIA_ALIASES = {"toggle": "play-pause", "prev": "previous"}
 MEDIA_PROGRAMS = ("mx4-media", "mx4-playpause")
+
+# Screenshot actions run the shipped mx4-screenshot helper (the desktop's own
+# screenshot tool). Keep in step with screenshotVerbs() in
+# common/DesktopDefaults.h and packaging/bin/mx4-screenshot.
+SCREENSHOT_RING = "screenshot"
+SCREENSHOT_ACTIONS = {
+    "area": "Area, saved",
+    "window": "Window, saved",
+    "screen": "Screen, saved",
+    "area-copy": "Area, copied",
+    "window-copy": "Window, copied",
+    "screen-copy": "Screen, copied",
+    "timer": "Screen in 5 seconds",
+    "tool": "Screenshot app",
+    "folder": "Open the screenshots folder",
+}
+
+
+@dataclass(frozen=True)
+class ActionGroup:
+    """A group of built-in actions: its helper, its actions and its ring."""
+
+    id: str  # also the id of its built-in ring
+    label: str  # "Media"
+    programs: tuple[str, ...]  # the first is the one written
+    actions: dict  # action -> label, in menu order
+    default_action: str  # what the bare helper does
+    ring_label: str  # the "every action" choice: opens the ring
+    slot_label: str  # a new slot's label
+    slot_icons: tuple[str, ...]  # a new slot's icon: the first the theme has
+    hint: str
+    aliases: dict = field(default_factory=dict)
+
+
+MEDIA_GROUP = ActionGroup(
+    id=MEDIA_RING,
+    label="Media",
+    programs=MEDIA_PROGRAMS,
+    actions=MEDIA_ACTIONS,
+    default_action="play-pause",
+    ring_label="All media controls (a ring)",
+    slot_label="Media",
+    slot_icons=("applications-multimedia", "multimedia-player"),
+    hint="Controls whatever is playing, even when it is not focused. The media "
+    "controls ring stays open between actions.",
+    aliases=_MEDIA_ALIASES,
+)
+SCREENSHOT_GROUP = ActionGroup(
+    id=SCREENSHOT_RING,
+    label="Screenshot",
+    programs=("mx4-screenshot",),
+    actions=SCREENSHOT_ACTIONS,
+    default_action="area",
+    ring_label="All screenshot actions (a ring)",
+    slot_label="Screenshot",
+    slot_icons=(
+        "org.gnome.Screenshot",
+        "applets-screenshooter",
+        "accessories-screenshot",
+        "spectacle",
+    ),
+    hint="Uses your desktop's screenshot tool. Saved shots go to its folder, "
+    "and a notification opens them.",
+)
+GROUPS = (MEDIA_GROUP, SCREENSHOT_GROUP)
+BUILTIN_RINGS = tuple(group.id for group in GROUPS)
 
 _SLOT_KEY = re.compile(r"^(\d+)/")
 
@@ -107,11 +180,8 @@ def classify(command: str, submenu: str = "") -> str:
     program = os.path.basename(argv[0])
     if program == "mx4-keys" and len(argv) > 1:
         return ACTION_SHORTCUT
-    if program in MEDIA_PROGRAMS and (
-        len(argv) == 1
-        or (len(argv) == 2 and _MEDIA_ALIASES.get(argv[1], argv[1]) in MEDIA_ACTIONS)
-    ):
-        return ACTION_MEDIA
+    if builtin_of(command) is not None:
+        return ACTION_BUILTIN
     if program == "gtk-launch" and len(argv) == 2:
         return ACTION_APP
     return ACTION_COMMAND
@@ -132,14 +202,39 @@ def app_of(command: str) -> Optional[str]:
     return None
 
 
+def group_by_id(group_id: str) -> Optional[ActionGroup]:
+    return next((g for g in GROUPS if g.id == group_id), None)
+
+
+def builtin_of(command: str) -> Optional[tuple[ActionGroup, str]]:
+    """The group and action a helper command runs, if it is one."""
+    argv = argv_of(command)
+    if not argv or len(argv) > 2:
+        return None
+    program = os.path.basename(argv[0])
+    for group in GROUPS:
+        if program in group.programs:
+            action = argv[1] if len(argv) == 2 else group.default_action
+            action = group.aliases.get(action, action)
+            return (group, action) if action in group.actions else None
+    return None
+
+
+def builtin_command(group: ActionGroup, action: str) -> str:
+    return group.programs[0] + " " + action
+
+
 def media_command(action: str) -> str:
-    return "mx4-media " + action
+    return builtin_command(MEDIA_GROUP, action)
 
 
 def media_of(command: str) -> str:
-    argv = argv_of(command)
-    action = argv[1] if len(argv) > 1 else "play-pause"
-    return _MEDIA_ALIASES.get(action, action)
+    found = builtin_of(command)
+    return found[1] if found and found[0] is MEDIA_GROUP else "play-pause"
+
+
+def screenshot_command(action: str) -> str:
+    return builtin_command(SCREENSHOT_GROUP, action)
 
 
 _MODIFIER_NAMES = {
@@ -189,8 +284,9 @@ def describe(slot: Slot, app_name: Optional[str] = None) -> str:
         return "Opens the %s ring" % slot.submenu
     if action == ACTION_SHORTCUT:
         return "Sends " + shortcut_label(shortcut_of(slot.command))
-    if action == ACTION_MEDIA:
-        return MEDIA_ACTIONS.get(media_of(slot.command), "Media")
+    if action == ACTION_BUILTIN:
+        group, verb = builtin_of(slot.command)
+        return group.actions[verb]
     if action == ACTION_APP:
         return "Opens " + (app_name or app_of(slot.command) or "an app")
     if not slot.command.strip():
@@ -243,12 +339,13 @@ class SettingsDoc:
 
     # rings -------------------------------------------------------------------
     def ring_ids(self) -> list[str]:
-        """``default``, then ``media`` (built in, so always there), then every
+        """``default``, then the built-in rings (always there), then every
         other ``[radial:<id>]`` in file order."""
-        ids = [DEFAULT_RING, MEDIA_RING]
+        ids = [DEFAULT_RING, *BUILTIN_RINGS]
         for section in self.parser.sections():
-            if section.startswith("radial:") and section[7:] not in ("", MEDIA_RING):
-                ids.append(section[7:])
+            ring_id = section[7:] if section.startswith("radial:") else ""
+            if ring_id and ring_id not in ids:
+                ids.append(ring_id)
         return ids
 
     def has_section(self, ring_id: str) -> bool:
@@ -371,7 +468,11 @@ __all__ = [
     "ACTIONS",
     "ACTION_APP",
     "ACTION_COMMAND",
-    "ACTION_MEDIA",
+    "ACTION_BUILTIN",
+    "ActionGroup",
+    "BUILTIN_RINGS",
+    "GROUPS",
+    "MEDIA_GROUP",
     "ACTION_SHORTCUT",
     "ACTION_SUBMENU",
     "APP_RINGS_SECTION",
@@ -379,16 +480,23 @@ __all__ = [
     "MEDIA_ACTIONS",
     "MEDIA_RING",
     "MEDIA_STYLE",
+    "SCREENSHOT_ACTIONS",
+    "SCREENSHOT_GROUP",
+    "SCREENSHOT_RING",
     "Ring",
     "SettingsDoc",
     "Slot",
     "app_command",
     "app_of",
+    "builtin_command",
+    "builtin_of",
     "classify",
     "describe",
+    "group_by_id",
     "media_command",
     "media_of",
     "ring_name",
+    "screenshot_command",
     "shortcut_command",
     "shortcut_label",
     "shortcut_of",

@@ -1,6 +1,7 @@
 """The built-in rings, for a config that has none yet.
 
-Mirrors ``builtinRing()`` and ``mediaRing()`` in common/DesktopDefaults.h, which
+Mirrors ``builtinRing()``, ``mediaRing()`` and ``screenshotRing()`` in
+common/DesktopDefaults.h, which
 the overlay shows until a ring is configured; keep the two in step. The main
 ring's center comes from mx4d.config.detect_task_manager, which the daemon
 writes on first run.
@@ -20,7 +21,16 @@ from ..config import (
     current_desktop,
     detect_task_manager,
 )
-from .model import DEFAULT_RING, MEDIA_RING, MEDIA_STYLE, Ring, Slot, media_command
+from .model import (
+    DEFAULT_RING,
+    MEDIA_RING,
+    MEDIA_STYLE,
+    SCREENSHOT_RING,
+    Ring,
+    Slot,
+    media_command,
+    screenshot_command,
+)
 
 Has = Callable[[str], bool]
 
@@ -158,6 +168,21 @@ def builtin_ring(
                 MEDIA_RING,
             ),
             Slot(
+                "screenshot",
+                "Screenshot",
+                _first_icon(
+                    has_icon,
+                    [
+                        "org.gnome.Screenshot",
+                        "applets-screenshooter",
+                        "accessories-screenshot",
+                        "spectacle",
+                    ],
+                ),
+                "",
+                SCREENSHOT_RING,
+            ),
+            Slot(
                 "lock",
                 "Lock Screen",
                 "system-lock-screen",
@@ -205,3 +230,39 @@ def media_ring(has_icon: Optional[Has] = None) -> Ring:
             slot("rewind", "Back 10 s", "media-seek-backward", "rewind"),
         ],
     )
+
+
+def screenshot_ring() -> Ring:
+    """The built-in Screenshot ring (until ``[radial:screenshot]`` exists).
+
+    Saves on the right, the same shots copied to the clipboard on the left at
+    the same height, the screenshot app on top and the folder at the bottom.
+    The center (used when the ring is opened on its own) selects an area.
+    """
+
+    def slot(slot_id: str, label: str, icon: str, action: str) -> Slot:
+        return Slot(slot_id, label, icon, screenshot_command(action))
+
+    return Ring(
+        id=SCREENSHOT_RING,
+        center=slot("area", "Area", "edit-select-all", "area"),
+        slots=[
+            slot("tool", "More options", "configure", "tool"),
+            slot("area", "Area", "edit-select-all", "area"),
+            slot("window", "Window", "window", "window"),
+            slot("screen", "Screen", "view-fullscreen", "screen"),
+            slot("folder", "Open folder", "document-open-folder", "folder"),
+            slot("screencopy", "Copy screen", "edit-copy", "screen-copy"),
+            slot("windowcopy", "Copy window", "edit-copy", "window-copy"),
+            slot("areacopy", "Copy area", "edit-copy", "area-copy"),
+        ],
+    )
+
+
+def builtin_sub_ring(ring_id: str, has_icon: Optional[Has] = None) -> Optional[Ring]:
+    """The built-in ring with this id (media, screenshot), else None."""
+    if ring_id == MEDIA_RING:
+        return media_ring(has_icon)
+    if ring_id == SCREENSHOT_RING:
+        return screenshot_ring()
+    return None
