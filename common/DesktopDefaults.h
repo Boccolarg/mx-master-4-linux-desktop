@@ -177,6 +177,45 @@ inline QStringList windowCommand(const QString &verb)
     return {QStringLiteral("mx4-window"), verb};
 }
 
+// The built-in Power ring ("submenu = power") and Workspaces ring
+// ("submenu = workspaces"); [radial:power] / [radial:workspaces] replace them.
+inline constexpr char kPowerRing[] = "power";
+inline constexpr char kWorkspaceRing[] = "workspaces";
+
+// Power actions, run by the mx4-power helper (log out, restart and shut down
+// always ask first). Keep in step with POWER_ACTIONS in settings/model.py
+// and packaging/bin/mx4-power.
+inline const QStringList &powerVerbs()
+{
+    static const QStringList verbs = {QStringLiteral("lock"),
+        QStringLiteral("screen-off"), QStringLiteral("suspend"),
+        QStringLiteral("logout"), QStringLiteral("reboot"),
+        QStringLiteral("shutdown"), QStringLiteral("switch-user")};
+    return verbs;
+}
+
+inline QStringList powerCommand(const QString &verb)
+{
+    return {QStringLiteral("mx4-power"), verb};
+}
+
+// Workspace actions, run by the mx4-workspace helper. Keep in step with
+// WORKSPACE_ACTIONS in settings/model.py and packaging/bin/mx4-workspace.
+inline const QStringList &workspaceVerbs()
+{
+    static const QStringList verbs
+        = {QStringLiteral("left"), QStringLiteral("right"),
+            QStringLiteral("move-left"), QStringLiteral("move-right"),
+            QStringLiteral("overview"), QStringLiteral("windows"),
+            QStringLiteral("new"), QStringLiteral("desktop")};
+    return verbs;
+}
+
+inline QStringList workspaceCommand(const QString &verb)
+{
+    return {QStringLiteral("mx4-workspace"), verb};
+}
+
 inline QStringList firstInstalled(const Environment &env,
     const QVector<QStringList> &candidates, const QStringList &fallback)
 {
@@ -279,43 +318,6 @@ inline QStringList appLauncher(const Environment &env)
     return firstInstalled(env, candidates, terminal(env));
 }
 
-inline QStringList nextDesktop(const Environment &env)
-{
-    QVector<QStringList> candidates;
-    if (env.desktop == Desktop::Cinnamon) {
-        candidates << QStringList {QStringLiteral("dbus-send"),
-            QStringLiteral("--session"), QStringLiteral("--type=method_call"),
-            QStringLiteral("--dest=org.Cinnamon"),
-            QStringLiteral("/org/Cinnamon"),
-            QStringLiteral("org.Cinnamon.switchWorkspaceRight")};
-    }
-    const QStringList kwin = {QStringLiteral("org.kde.KWin"),
-        QStringLiteral("/KWin"), QStringLiteral("nextDesktop")};
-    if (env.desktop == Desktop::Plasma) {
-        candidates << (QStringList {QStringLiteral("qdbus6")} + kwin)
-                   << (QStringList {QStringLiteral("qdbus")} + kwin);
-    }
-    // Any EWMH window manager on X11.
-    candidates << QStringList {QStringLiteral("xdotool"),
-        QStringLiteral("set_desktop"), QStringLiteral("--relative"),
-        QStringLiteral("1")};
-    // Well-formed even when nothing fits: the start fails and is logged.
-    return firstInstalled(
-        env, candidates, QStringList {QStringLiteral("qdbus6")} + kwin);
-}
-
-inline QStringList lockScreen(const Environment &env)
-{
-    QVector<QStringList> candidates;
-    if (env.desktop == Desktop::Cinnamon) {
-        candidates << QStringList {
-            QStringLiteral("cinnamon-screensaver-command"),
-            QStringLiteral("--lock")};
-    }
-    return firstInstalled(env, candidates,
-        {QStringLiteral("loginctl"), QStringLiteral("lock-session")});
-}
-
 inline Slot taskManagerCenter(const Environment &env)
 {
     return {QStringLiteral("taskmanager"), QStringLiteral("Task Manager"),
@@ -326,7 +328,6 @@ inline Slot taskManagerCenter(const Environment &env)
 // present: a missing one fails to start and is logged, never crashes.
 inline QVector<Slot> builtinRing(const Environment &env)
 {
-    const bool cinnamon = env.desktop == Desktop::Cinnamon;
     return {
         {QStringLiteral("appmenu"), QStringLiteral("Applications"),
             firstIcon(env,
@@ -335,14 +336,13 @@ inline QVector<Slot> builtinRing(const Environment &env)
                     QStringLiteral("view-app-grid-symbolic"),
                     QStringLiteral("system-run")}),
             appLauncher(env)},
-        {QStringLiteral("switchdesktop"),
-            cinnamon ? QStringLiteral("Next Workspace")
-                     : QStringLiteral("Next Desktop"),
+        {QStringLiteral("workspaces"), QStringLiteral("Workspaces"),
             firstIcon(env,
-                {QStringLiteral("virtual-desktops"),
+                {QStringLiteral("preferences-desktop-workspaces"),
+                    QStringLiteral("virtual-desktops"),
                     QStringLiteral("workspace-switcher"),
                     QStringLiteral("user-desktop")}),
-            nextDesktop(env)},
+            {}, QString::fromLatin1(kWorkspaceRing)},
         {QStringLiteral("media"), QStringLiteral("Media"),
             firstIcon(env,
                 {QStringLiteral("applications-multimedia"),
@@ -360,8 +360,11 @@ inline QVector<Slot> builtinRing(const Environment &env)
                 {QStringLiteral("preferences-system-windows"),
                     QStringLiteral("window-duplicate")}),
             {}, QString::fromLatin1(kWindowRing)},
-        {QStringLiteral("lock"), QStringLiteral("Lock Screen"),
-            QStringLiteral("system-lock-screen"), lockScreen(env)},
+        {QStringLiteral("power"), QStringLiteral("Power"),
+            firstIcon(env,
+                {QStringLiteral("system-shutdown"),
+                    QStringLiteral("system-log-out")}),
+            {}, QString::fromLatin1(kPowerRing)},
         {QStringLiteral("terminal"), QStringLiteral("Terminal"),
             QStringLiteral("utilities-terminal"), terminal(env)},
         {QStringLiteral("custom"), QStringLiteral("Custom"),
@@ -484,9 +487,78 @@ inline QVector<Slot> windowRing(const Environment &env)
     };
 }
 
+// The Power ring's center when it opens on its own: lock the screen.
+inline Slot powerCenter()
+{
+    return {QStringLiteral("lock"), QStringLiteral("Lock"),
+        QStringLiteral("system-lock-screen"),
+        powerCommand(QStringLiteral("lock"))};
+}
+
+// The Power ring, clockwise from 12 o'clock: Lock on top, the ways to pause on
+// the right (Screen off, Suspend), the ways to end the session on the left
+// (Log out, Restart), Shut down at the bottom. Those three ask first.
+inline QVector<Slot> powerRing(const Environment &env)
+{
+    Q_UNUSED(env);
+    const auto slot = [](const char *id, const char *label, const char *icon,
+                          const char *verb) {
+        return Slot {QString::fromLatin1(id), QString::fromLatin1(label),
+            QString::fromLatin1(icon), powerCommand(QString::fromLatin1(verb))};
+    };
+    return {
+        slot("lock", "Lock", "system-lock-screen", "lock"),
+        slot("screenoff", "Screen off", "video-display", "screen-off"),
+        slot("suspend", "Suspend", "system-suspend", "suspend"),
+        slot("shutdown", "Shut down", "system-shutdown", "shutdown"),
+        slot("reboot", "Restart", "system-reboot", "reboot"),
+        slot("logout", "Log out", "system-log-out", "logout"),
+    };
+}
+
+// The Workspaces ring's center when it opens on its own: every workspace.
+inline Slot workspaceCenter()
+{
+    return {QStringLiteral("overview"), QStringLiteral("Overview"),
+        QStringLiteral("view-grid"),
+        workspaceCommand(QStringLiteral("overview"))};
+}
+
+// The Workspaces ring, clockwise from 12 o'clock: the overview on top, the
+// workspace to each side, taking the window along on the upper diagonals,
+// the windows of this workspace at the bottom, then a new workspace and the
+// desktop.
+inline QVector<Slot> workspaceRing(const Environment &env)
+{
+    const auto slot = [](const char *id, const char *label, const QString &icon,
+                          const char *verb) {
+        return Slot {QString::fromLatin1(id), QString::fromLatin1(label), icon,
+            workspaceCommand(QString::fromLatin1(verb))};
+    };
+    const auto icon
+        = [](const char *name) { return QString::fromLatin1(name); };
+    return {
+        slot("overview", "Overview", icon("view-grid"), "overview"),
+        slot("moveright", "Move right", icon("window-next"), "move-right"),
+        slot("right", "Right", icon("go-next"), "right"),
+        slot("new", "New", icon("list-add"), "new"),
+        slot("windows", "Windows", icon("view-multiple-objects"), "windows"),
+        // A flat monitor: Papirus' user-desktop is a coloured folder.
+        slot("desktop", "Desktop",
+            firstIcon(env,
+                {QStringLiteral("computer-symbolic"),
+                    QStringLiteral("user-desktop-symbolic"),
+                    QStringLiteral("user-desktop")}),
+            "desktop"),
+        slot("left", "Left", icon("go-previous"), "left"),
+        slot("moveleft", "Move left", icon("window-previous"), "move-left"),
+    };
+}
+
 // A ring that ships built in, used while config.ini has no [radial:<id>] of
-// its own: "media" (Media controls), "screenshot" and "window". Returns false
-// for any other id. style is "media" for the media ring, "" otherwise.
+// its own: "media" (Media controls), "screenshot", "window", "power" and
+// "workspaces". Returns false for any other id. style is "media" for the
+// media ring, "" otherwise.
 inline bool builtinSubRing(const QString &id, const Environment &env,
     Slot *center, QVector<Slot> *segments, QString *style)
 {
@@ -508,6 +580,18 @@ inline bool builtinSubRing(const QString &id, const Environment &env,
         style->clear();
         return true;
     }
+    if (id == QLatin1String(kPowerRing)) {
+        *center = powerCenter();
+        *segments = powerRing(env);
+        style->clear();
+        return true;
+    }
+    if (id == QLatin1String(kWorkspaceRing)) {
+        *center = workspaceCenter();
+        *segments = workspaceRing(env);
+        style->clear();
+        return true;
+    }
     return false;
 }
 
@@ -515,7 +599,8 @@ inline bool isBuiltinSubRing(const QString &id)
 {
     return id == QLatin1String(kMediaRing)
         || id == QLatin1String(kScreenshotRing)
-        || id == QLatin1String(kWindowRing);
+        || id == QLatin1String(kWindowRing) || id == QLatin1String(kPowerRing)
+        || id == QLatin1String(kWorkspaceRing);
 }
 
 // argv as one config.ini "command" string that QProcess::splitCommand turns

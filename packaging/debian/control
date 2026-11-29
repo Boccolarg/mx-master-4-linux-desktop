@@ -41,6 +41,7 @@ Recommends: liblayershellqtinterface6 | liblayershellqtinterface5,
             gnome-screenshot | kde-spectacle | xfce4-screenshooter,
             libnotify-bin,
             wmctrl,
+            zenity,
             xdg-user-dirs,
             xdotool,
             x11-utils,
@@ -65,7 +66,9 @@ Description: Native haptics and Actions Ring for the Logitech MX Master 4
  seek and show the active MPRIS player via dbus-send, and step the volume via
  wpctl or pactl; no playerctl) and mx4-screenshot (area, window or screen,
  saved or copied, through the desktop's own screenshot tool) and mx4-window
- (tile, maximize, minimize, close, keep on top, ... the window under the ring).
+ (tile, maximize, minimize, close, keep on top, ... the window under the ring),
+ mx4-power (lock, suspend, and log out / restart / shut down, always asking
+ first) and mx4-workspace (switch workspaces, take a window along, overview).
  .
  The package is init-agnostic: it ships a portable XDG autostart entry that
  starts the daemon on any init (systemd, OpenRC, runit, s6) and additionally

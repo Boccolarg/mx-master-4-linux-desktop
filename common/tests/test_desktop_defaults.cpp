@@ -89,14 +89,16 @@ int main(int argc, char **argv)
     check("cinnamon task manager", taskManager(cinnamon).join(' '),
         "gnome-system-monitor");
     check("cinnamon menu", slotCommand(cRing, "appmenu"), "xdotool key super");
-    check("cinnamon workspace", slotCommand(cRing, "switchdesktop"),
-        "dbus-send --session --type=method_call --dest=org.Cinnamon "
-        "/org/Cinnamon "
-        "org.Cinnamon.switchWorkspaceRight");
-    check("cinnamon workspace label",
-        slotField(cRing, "switchdesktop", &Slot::label), "Next Workspace");
-    check("cinnamon lock", slotCommand(cRing, "lock"),
-        "cinnamon-screensaver-command --lock");
+    check("workspaces slot opens the workspaces ring",
+        slotField(cRing, "workspaces", &Slot::submenu), "workspaces");
+    check("power slot opens the power ring",
+        slotField(cRing, "power", &Slot::submenu), "power");
+    QStringList mainIds;
+    for (const Slot &slot : cRing) {
+        mainIds << slot.id;
+    }
+    check("main ring order", mainIds.join(' '),
+        "appmenu workspaces media screenshot window power terminal custom");
     check("cinnamon terminal", slotCommand(cRing, "terminal"),
         "x-terminal-emulator");
     check("media slot opens the media ring",
@@ -109,11 +111,10 @@ int main(int argc, char **argv)
     check("menu icon from theme", slotField(cRing, "appmenu", &Slot::icon),
         "app-launcher");
     check("workspace icon from theme",
-        slotField(cRing, "switchdesktop", &Slot::icon), "workspace-switcher");
+        slotField(cRing, "workspaces", &Slot::icon), "workspace-switcher");
     check("custom slot is empty", slotCommand(cRing, "custom"), "");
 
-    // Cinnamon without xdotool: a launcher instead of the menu key, and the
-    // workspace switch still goes through Cinnamon's D-Bus.
+    // Cinnamon without xdotool: a launcher instead of the menu key.
     QSet<QString> noXdotool = mint;
     noXdotool.remove("xdotool");
     const QVector<Slot> cRing2
@@ -132,18 +133,11 @@ int main(int argc, char **argv)
     check("plasma task manager", taskManager(plasma).join(' '),
         "plasma-systemmonitor");
     check("plasma menu", slotCommand(pRing, "appmenu"), "krunner");
-    check("plasma desktop", slotCommand(pRing, "switchdesktop"),
-        "qdbus6 org.kde.KWin /KWin nextDesktop");
-    check("plasma label", slotField(pRing, "switchdesktop", &Slot::label),
-        "Next Desktop");
-    check("plasma lock", slotCommand(pRing, "lock"), "loginctl lock-session");
     check("plasma terminal", slotCommand(pRing, "terminal"), "konsole");
 
-    // Another X11 desktop: EWMH workspace switch, generic tools.
+    // Another X11 desktop: generic tools.
     const QVector<Slot> oRing
         = builtinRing(fakeEnv(Desktop::Other, {"xdotool", "rofi", "kitty"}));
-    check("other desktop switch", slotCommand(oRing, "switchdesktop"),
-        "xdotool set_desktop --relative 1");
     check("other launcher", slotCommand(oRing, "appmenu"), "rofi -show drun");
     check("other terminal", slotCommand(oRing, "terminal"), "kitty");
 
@@ -233,6 +227,47 @@ int main(int argc, char **argv)
             windowVerbs().contains(action) ? "yes" : "no", "yes");
     }
 
+    // The Power ring: Lock on top, pause on the right, end the session on the
+    // left, Shut down at the bottom.
+    QStringList powerActions;
+    for (const Slot &slot : powerRing(fakeEnv(Desktop::Cinnamon, {}))) {
+        check("power helper " + slot.id, slot.argv.value(0), "mx4-power");
+        check("known power action " + slot.argv.value(1),
+            powerVerbs().contains(slot.argv.value(1)) ? "yes" : "no", "yes");
+        powerActions << slot.argv.value(1);
+    }
+    check("power ring order", powerActions.join(' '),
+        "lock screen-off suspend shutdown reboot logout");
+    check("power center", powerCenter().argv.join(' '), "mx4-power lock");
+
+    // The Workspaces ring: overview on top, switch to the sides, take the
+    // window along on the upper diagonals.
+    QStringList workspaceActions;
+    const QVector<Slot> workspaces
+        = workspaceRing(fakeEnv(Desktop::Cinnamon, {}, {"user-desktop"}));
+    for (const Slot &slot : workspaces) {
+        check(
+            "workspace helper " + slot.id, slot.argv.value(0), "mx4-workspace");
+        workspaceActions << slot.argv.value(1);
+    }
+    check("workspace ring order", workspaceActions.join(' '),
+        "overview move-right right new windows desktop left move-left");
+    QStringList sortedWorkspace = workspaceActions;
+    sortedWorkspace.sort();
+    QStringList knownWorkspace = workspaceVerbs();
+    knownWorkspace.sort();
+    check("workspace ring covers the actions", sortedWorkspace.join(' '),
+        knownWorkspace.join(' '));
+    check("desktop icon falls back to user-desktop",
+        slotField(workspaces, "desktop", &Slot::icon), "user-desktop");
+    check("flat desktop icon first",
+        slotField(workspaceRing(fakeEnv(Desktop::Cinnamon, {},
+                      {"computer-symbolic", "user-desktop"})),
+            "desktop", &Slot::icon),
+        "computer-symbolic");
+    check("workspace center", workspaceCenter().argv.join(' '),
+        "mx4-workspace overview");
+
     // Built-in sub-rings by id.
     Slot center;
     QVector<Slot> segments;
@@ -255,6 +290,16 @@ int main(int argc, char **argv)
     check("window center action", center.argv.join(' '), "mx4-window maximize");
     check("window is a sub-ring id", isBuiltinSubRing("window") ? "yes" : "no",
         "yes");
+    check("power is built in",
+        builtinSubRing("power", env, &center, &segments, &style) ? "yes" : "no",
+        "yes");
+    check("power ring size", QString::number(segments.size()), "6");
+    check("workspaces is built in",
+        builtinSubRing("workspaces", env, &center, &segments, &style) ? "yes"
+                                                                      : "no",
+        "yes");
+    check("workspaces center action", center.argv.join(' '),
+        "mx4-workspace overview");
     check("other ids are not",
         builtinSubRing("vscode", env, &center, &segments, &style) ? "yes"
                                                                   : "no",

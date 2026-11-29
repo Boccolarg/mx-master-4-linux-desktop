@@ -9,8 +9,10 @@ from mx4d.settings.defaults import (
     builtin_ring,
     builtin_sub_ring,
     media_ring,
+    power_ring,
     screenshot_ring,
     window_ring,
+    workspace_ring,
 )
 from mx4d.settings.model import (
     ACTION_APP,
@@ -18,14 +20,19 @@ from mx4d.settings.model import (
     ACTION_COMMAND,
     ACTION_SHORTCUT,
     ACTION_SUBMENU,
+    BUILTIN_RINGS,
     DEFAULT_RING,
     MEDIA_ACTIONS,
     MEDIA_RING,
+    POWER_ACTIONS,
+    POWER_RING,
     SCREENSHOT_ACTIONS,
     SCREENSHOT_GROUP,
     SCREENSHOT_RING,
     WINDOW_ACTIONS,
     WINDOW_RING,
+    WORKSPACE_ACTIONS,
+    WORKSPACE_RING,
     SettingsDoc,
     Slot,
     app_command,
@@ -145,6 +152,8 @@ def test_rings_load(tmp_path):
         MEDIA_RING,
         SCREENSHOT_RING,
         WINDOW_RING,
+        POWER_RING,
+        WORKSPACE_RING,
         "vscode",
     ]
     main = doc.ring(DEFAULT_RING)
@@ -245,6 +254,39 @@ def test_window_ring_matches_the_overlay():
     assert builtin_sub_ring(WINDOW_RING).slots == ring.slots
 
 
+def test_power_ring_matches_the_overlay():
+    ring = power_ring()
+    assert ring.id == POWER_RING and ring.center.command == "mx4-power lock"
+    actions = [builtin_of(s.command)[1] for s in ring.slots]
+    # Clockwise from 12 o'clock, as powerRing() in common/DesktopDefaults.h.
+    assert actions == ["lock", "screen-off", "suspend", "shutdown", "reboot", "logout"]
+    assert set(actions) | {"switch-user"} == set(POWER_ACTIONS)
+    assert describe(Slot(command="mx4-power shutdown")) == "Shut down (asks first)"
+    assert builtin_sub_ring(POWER_RING).slots == ring.slots
+
+
+def test_workspace_ring_matches_the_overlay():
+    ring = workspace_ring(has_icon=lambda name: name == "user-desktop")
+    assert ring.id == WORKSPACE_RING
+    assert ring.center.command == "mx4-workspace overview"
+    actions = [builtin_of(s.command)[1] for s in ring.slots]
+    # Clockwise from 12 o'clock, as workspaceRing() in common/DesktopDefaults.h.
+    assert actions == [
+        "overview",
+        "move-right",
+        "right",
+        "new",
+        "windows",
+        "desktop",
+        "left",
+        "move-left",
+    ]
+    assert set(actions) == set(WORKSPACE_ACTIONS)
+    assert ring.slots[5].icon == "user-desktop"
+    assert workspace_ring().slots[5].icon == "computer-symbolic"
+    assert classify("mx4-workspace move-left") == ACTION_BUILTIN
+
+
 def test_screenshot_ring_saves_and_resets(tmp_path):
     doc, path = _doc(tmp_path)
     assert doc.has_ring(SCREENSHOT_RING) and not doc.has_section(SCREENSHOT_RING)
@@ -291,7 +333,8 @@ def test_app_rings(tmp_path):
     doc.remove_app("ANTIGRAVITY-IDE")
     assert "antigravity-ide" not in doc.app_rings()
     doc.delete_ring("vscode")
-    assert doc.ring_ids() == [DEFAULT_RING, MEDIA_RING, SCREENSHOT_RING, WINDOW_RING]
+    assert doc.ring_ids() == [DEFAULT_RING, *BUILTIN_RINGS]
+    assert BUILTIN_RINGS == ("media", "screenshot", "window", "power", "workspaces")
     assert doc.app_rings() == {}
     assert doc.new_ring_id("Visual Studio Code") == "visual-studio-code"
     doc.set_ring(doc.ring("visual-studio-code"))
@@ -325,12 +368,9 @@ def test_builtin_ring_matches_the_overlay_defaults():
     )
     cmds = {s.id: s.command for s in ring.slots}
     assert cmds["appmenu"] == "xdotool key super"
-    assert cmds["switchdesktop"] == (
-        "dbus-send --session --type=method_call --dest=org.Cinnamon /org/Cinnamon "
-        "org.Cinnamon.switchWorkspaceRight"
-    )
-    assert cmds["lock"] == "cinnamon-screensaver-command --lock"
     assert cmds["terminal"] == "x-terminal-emulator"
+    subs = {s.id: s.submenu for s in ring.slots}
+    assert subs["workspaces"] == WORKSPACE_RING and subs["power"] == POWER_RING
     media = next(s for s in ring.slots if s.id == "media")
     assert media.submenu == MEDIA_RING and media.command == ""
     assert media.action == ACTION_SUBMENU
@@ -338,22 +378,20 @@ def test_builtin_ring_matches_the_overlay_defaults():
     assert shot.submenu == SCREENSHOT_RING and shot.command == ""
     assert [s.id for s in ring.slots] == [
         "appmenu",
-        "switchdesktop",
+        "workspaces",
         "media",
         "screenshot",
         "window",
-        "lock",
+        "power",
         "terminal",
         "custom",
     ]
     assert cmds["custom"] == ""
-    assert (
-        ring.slots[0].icon == "app-launcher" and ring.slots[1].label == "Next Workspace"
-    )
+    assert ring.slots[0].icon == "app-launcher"
+    assert ring.slots[1].icon == "workspace-switcher"
     plasma = builtin_ring(
         DESKTOP_PLASMA, has=lambda n: n in {"qdbus6", "krunner", "konsole"}
     )
     cmds = {s.id: s.command for s in plasma.slots}
     assert cmds["appmenu"] == "krunner"
-    assert cmds["switchdesktop"] == "qdbus6 org.kde.KWin /KWin nextDesktop"
-    assert cmds["lock"] == "loginctl lock-session"
+    assert cmds["terminal"] == "konsole"

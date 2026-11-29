@@ -29,6 +29,8 @@ notifications and window focus. Works on **Cinnamon** (X11), **KDE Plasma 6** an
   your desktop's own screenshot tool
 - **Window controls** — a ring to tile, maximize, minimize, close, center or keep on top the
   window under the ring
+- **Power and Workspaces** — rings to lock, suspend or end the session (always asking
+  first), and to switch workspaces, take a window along, or see them all
 - **Native haptics** — real motor feedback on notifications, window focus, and menu nav
 - **No cloud, no root** — local daemon over HID++ 2.0; one udev rule is the only sudo
 
@@ -136,10 +138,10 @@ intensity = 40
 A radial slot — or the center — can open another ring via a `submenu` key pointing at a
 `[radial:<id>]` section; sub-rings get a **Back** hub automatically.
 
-Until you set up your own ring, the built-in one offers Applications, Next Workspace,
-Media, Screenshot, Window, Lock Screen, Terminal and a free slot, using your desktop's own
-tools: on
-Cinnamon its menu, workspace switch and screensaver; on Plasma KRunner and KWin.
+Until you set up your own ring, the built-in one offers Applications, Workspaces, Media,
+Screenshot, Window, Power, Terminal and a free slot. Its actions use your desktop's own
+tools: on Cinnamon its menu, workspace actions and session dialogs; on Plasma KRunner and
+KWin.
 
 ### Media controls
 
@@ -200,6 +202,27 @@ can be bound to keyboard shortcuts too. On Cinnamon it presses the window manage
 shortcut for each action (read from its settings, so tiling is Cinnamon's own and a
 rebound shortcut still works); actions without a shortcut go to the window manager
 directly through `wmctrl`. On Plasma it runs KWin's own shortcuts.
+
+### Power
+
+The **Power** ring (`submenu = power`, the built-in ring's **Power** slot): **Lock** on top,
+the ways to pause on the right (**Screen off**, **Suspend**), the ways to end the session on
+the left (**Log out**, **Restart**), **Shut down** at the bottom. Log out, Restart and Shut
+down always ask first, with your desktop's own dialog (Cinnamon's, GNOME's, Plasma's,
+MATE's, Xfce's), or `zenity` elsewhere; never without asking. The `mx4-power` helper
+(`lock`, `screen-off`, `suspend`, `logout`, `reboot`, `shutdown`, `switch-user`) can be
+bound to keyboard shortcuts too.
+
+### Workspaces
+
+The **Workspaces** ring (`submenu = workspaces`, the built-in ring's **Workspaces** slot):
+**Overview** (every workspace, Cinnamon's Expo) on top, the workspace on the **Left** and
+**Right** to the sides, **Move left** / **Move right** (take the window you opened the ring
+over along) on the upper diagonals, **Windows** (every window of this workspace, Cinnamon's
+Scale) at the bottom, **New** (a new workspace) and **Desktop** (show the desktop, again to
+bring the windows back) beside it. The `mx4-workspace` helper (`left`, `right`,
+`move-left`, `move-right`, `overview`, `windows`, `new`, `desktop`) uses Cinnamon's own
+actions and shortcuts and KWin's on Plasma; elsewhere it switches and moves through EWMH.
 
 ### Per-app rings
 
