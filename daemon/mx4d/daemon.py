@@ -373,12 +373,18 @@ class Mx4Daemon:
             # A read with a caller waiting on the answer: always answer.
             _, on_done = item
             level = -1
-            if self.haptics is not None:
+            # The first request after an idle spell only wakes the mouse and
+            # can time out; the second one answers.
+            for attempt in range(2):
+                if self.haptics is None:
+                    break
                 try:
                     level = int(self.haptics.get_level())
                     self._last_level = level
+                    break
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning("could not read the haptic level (%s)", exc)
+                    if attempt:
+                        logger.warning("could not read the haptic level (%s)", exc)
             on_done(level)
             return
         if self.haptics is None:

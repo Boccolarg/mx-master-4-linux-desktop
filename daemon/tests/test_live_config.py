@@ -171,10 +171,14 @@ def test_save_is_atomic(tmp_path):
 
 def test_get_level_is_read_on_the_io_worker(tmp_path):
     class Haptics:
-        def __init__(self, level=None):
+        def __init__(self, level=None, wakes_after=0):
             self.level = level
+            self.wakes_after = wakes_after
 
         def get_level(self):
+            if self.wakes_after:
+                self.wakes_after -= 1
+                raise OSError("no reply: the mouse was asleep")
             if self.level is None:
                 raise OSError("asleep")
             return self.level
@@ -183,8 +187,10 @@ def test_get_level_is_read_on_the_io_worker(tmp_path):
     got = []
     d.haptics = Haptics(25)
     d._handle_io_item(("get_level", got.append))
+    d.haptics = Haptics(30, wakes_after=1)  # first read only wakes it
+    d._handle_io_item(("get_level", got.append))
     d.haptics = Haptics(None)
     d._handle_io_item(("get_level", got.append))
     d.haptics = None
     d._handle_io_item(("get_level", got.append))
-    assert got == [25, -1, -1]
+    assert got == [25, 30, -1, -1]
