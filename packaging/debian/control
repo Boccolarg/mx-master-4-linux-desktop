@@ -37,7 +37,7 @@ Depends: ${shlibs:Depends},
          qml6-module-qtqml-models,
          dbus-bin | dbus
 Recommends: liblayershellqtinterface6 | liblayershellqtinterface5,
-            qdbus-qt6,
+            wireplumber | pulseaudio-utils,
             xdotool,
             x11-utils,
             gir1.2-xapp-1.0
@@ -57,8 +57,9 @@ Description: Native haptics and Actions Ring for the Logitech MX Master 4
              and the thumb-panel gestures.
  .
  Small shell helpers are also installed: mx4-show (ask the daemon to open the
- ring over D-Bus, bindable to any hotkey) and mx4-playpause (toggle play/pause
- on the active MPRIS player via qdbus6 with a dbus-send fallback, no playerctl).
+ ring over D-Bus, bindable to any hotkey) and mx4-media (play/pause, skip,
+ seek and show the active MPRIS player via dbus-send, and step the volume via
+ wpctl or pactl; no playerctl).
  .
  The package is init-agnostic: it ships a portable XDG autostart entry that
  starts the daemon on any init (systemd, OpenRC, runit, s6) and additionally

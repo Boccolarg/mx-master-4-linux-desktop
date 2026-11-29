@@ -6,7 +6,7 @@
 
 Native **haptics** and the **Actions Ring** radial menu for the Logitech **MX Master 4**
 on Linux — features Logitech ships only on Windows. Tap the thumb panel for a radial
-menu, hold for media controls, slide to flick-pick, and feel the motor on
+menu, hold for the media controls ring, slide to flick-pick, and feel the motor on
 notifications and window focus. Works on **Cinnamon** (X11), **KDE Plasma 6** and **LXQt**.
 
 > **Maintained fork.** The original
@@ -23,7 +23,8 @@ notifications and window focus. Works on **Cinnamon** (X11), **KDE Plasma 6** an
 
 - **Actions Ring** — radial menu from the haptic thumb panel, with nested submenus
 - **Flick-to-pick** — press and slide the thumb to aim a segment; release to run it
-- **Media panel** — press-and-hold for MPRIS play/pause/seek, with thumb seek-scrub
+- **Media controls** — a ring for play/pause, skip, seek and volume, with the cover, the
+  track and a volume gauge; it stays open between actions
 - **Native haptics** — real motor feedback on notifications, window focus, and menu nav
 - **No cloud, no root** — local daemon over HID++ 2.0; one udev rule is the only sudo
 
@@ -72,8 +73,8 @@ Once installed and started (autostart, or `mx4d &`):
 |---|---|
 | **Tap** the thumb panel | open the radial menu (pick with the mouse) |
 | **Press + slide** | flick-to-pick — the highlight follows your slide; release to run |
-| **Hold** | media panel (play/pause, next/prev, seek) |
-| **Hold + slide** | scrub the seek bar |
+| **Hold** | the Media controls ring (or another ring: `[trigger] hold_menu`) |
+| **Hold + slide** | pick in that ring the same way; release to run |
 
 Commands:
 
@@ -83,7 +84,7 @@ mx4-radial      # run the overlay by hand; --demo shows the ring standalone
 mx4d --verbose  # run the daemon in the foreground
 ```
 
-### Enable flick / seek-scrub
+### Enable flick-to-pick
 
 The slide gestures need the mouse's raw-XY reporting. The daemon turns it on together with
 capturing the panel, so they work out of the box. Quit Solaar or Logi Options+, which
@@ -110,7 +111,8 @@ applies them within a second, no restart needed. Highlights:
 ```ini
 [trigger]
 hold_threshold = 0.4     ; seconds; longer press = "hold"
-flick = true             ; slide-to-pick + seek-scrub
+hold_menu = media        ; the ring a hold opens: media, default (main) or any id
+flick = true             ; slide-to-pick, after a tap or a hold
 flick_start = 260        ; slide distance that distinguishes a flick from a tap
 
 [radial]
@@ -118,7 +120,7 @@ center/command = gnome-system-monitor   ; auto-detected: your desktop's own moni
 default_menu = default
 opacity = 82                 ; ring fill opacity, 20-100 (100 = solid)
 icons_follow_opacity = true  ; false keeps icons/labels fully opaque
-backdrop = true              ; dim square behind the ring and media panel
+backdrop = true              ; dim square behind the ring
 icon_color = #89b4fa         ; paint flat icons in one color (app logos keep theirs)
 
 [source:focus]
@@ -131,8 +133,31 @@ A radial slot — or the center — can open another ring via a `submenu` key po
 `[radial:<id>]` section; sub-rings get a **Back** hub automatically.
 
 Until you set up your own ring, the built-in one offers Applications, Next Workspace,
-Play/Pause, Lock Screen, Terminal and a free slot, using your desktop's own tools: on
+Media, Lock Screen, Terminal and a free slot, using your desktop's own tools: on
 Cinnamon its menu, workspace switch and screensaver; on Plasma KRunner and KWin.
+
+### Media controls
+
+The **Media controls** ring opens on a hold of the panel, or from any slot with
+`submenu = media` (the built-in ring's **Media** slot; in the settings window, a Media
+slot set to *All media controls*). It controls whatever is playing, even when the player
+is not focused, and stays open between actions so you can skip several tracks or step the
+volume in a row:
+
+- volume up and down on the vertical axis, Next and Forward 10 s on the right, Previous
+  and Back 10 s on the left, Mute and Show Player below; the hub plays or pauses and
+  shows the cover;
+- the track line on top shows the player; click it to bring the player forward;
+- the gauge around the ring is the volume: drag it, or turn the **wheel** anywhere on the
+  ring; click the level below it to mute; the **thumb wheel** seeks;
+- right-click (or Backspace) goes back to the ring you came from; Escape, a click outside
+  or a tap of the panel closes it.
+
+Edit it in the settings window like any ring (it is saved as `[radial:media]`, with
+`style = media`; Reset brings the built-in one back). Any ring with `style = media` behaves
+the same way. Media slots elsewhere run the `mx4-media` helper (`play-pause`, `next`,
+`previous`, `forward`, `rewind`, `volume-up`, `volume-down`, `mute`, `raise`), which you can
+also bind to keyboard shortcuts. The volume goes through `wpctl` (PipeWire) or `pactl`.
 
 ### Per-app rings
 

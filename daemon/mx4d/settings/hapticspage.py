@@ -6,7 +6,7 @@ from typing import Optional
 
 from gi.repository import GLib, Gtk
 
-from ..config import DIVERT_AUTO, DIVERT_FALSE, default_config
+from ..config import DIVERT_AUTO, DIVERT_FALSE, HOLD_MENU_DEFAULT, default_config
 from ..haptics import WAVEFORMS
 from .context import Context
 from .widgets import card, page_header, setting_row
@@ -139,12 +139,21 @@ class HapticsPage(Gtk.Box):
             False,
             0,
         )
+        self.hold_ring = Gtk.ComboBoxText()
+        self.hold_ring.connect("changed", self._on_change)
         box.pack_start(
-            setting_row("Hold", "Opens the media controls; slide to seek"),
+            setting_row(
+                "Hold",
+                "Opens this ring; slide to pick in it",
+                self.hold_ring,
+                target=self.hold_ring,
+            ),
             False,
             False,
             0,
         )
+        self.ctx.on_rings_changed(self._fill_hold_rings)
+        self._fill_hold_rings()
         self.hold = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0.2, 1.0, 0.05)
         self.hold.set_digits(2)
         self.hold.set_size_request(200, -1)
@@ -227,6 +236,18 @@ class HapticsPage(Gtk.Box):
             combo.set_active_id(current)
         self._updating = False
 
+    def _fill_hold_rings(self) -> None:
+        """List the rings a hold can open (the main ring, Media controls, ...)."""
+        updating, self._updating = self._updating, True
+        self.hold_ring.remove_all()
+        for ring_id in self.ctx.doc.ring_ids():
+            self.hold_ring.append(ring_id, self.ctx.ring_label(ring_id))
+        self.hold_ring.set_active_id(self._hold_menu())
+        self._updating = updating
+
+    def _hold_menu(self) -> str:
+        return self.ctx.doc.get("trigger", "hold_menu", "").strip() or HOLD_MENU_DEFAULT
+
     # data ----------------------------------------------------------------
     def load(self) -> None:
         doc, d = self.ctx.doc, self.defaults
@@ -245,6 +266,7 @@ class HapticsPage(Gtk.Box):
         self.hold.set_value(
             doc.get_float("trigger", "hold_threshold", d.trigger_hold_threshold)
         )
+        self.hold_ring.set_active_id(self._hold_menu())
         self.flick.set_active(doc.get_bool("trigger", "flick", d.trigger_flick))
         self.flick_start.set_value(
             doc.get_float("trigger", "flick_start", d.trigger_flick_start)
@@ -265,6 +287,8 @@ class HapticsPage(Gtk.Box):
             DIVERT_AUTO if self.capture.get_active() else DIVERT_FALSE,
         )
         doc.set("trigger", "hold_threshold", "%.2f" % self.hold.get_value())
+        if self.hold_ring.get_active_id():
+            doc.set("trigger", "hold_menu", self.hold_ring.get_active_id())
         doc.set("trigger", "flick", self.flick.get_active())
         doc.set("trigger", "flick_start", int(self.flick_start.get_value()))
         for combo, section, key, _fallback in self.waveform_combos:

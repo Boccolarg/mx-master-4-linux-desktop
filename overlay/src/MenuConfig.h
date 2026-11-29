@@ -16,6 +16,8 @@ class RawIni;
  *   "submenu" -> open the nested menu named submenuId (drill down a ring);
  *   "back"    -> return to the parent menu (the center of any sub-ring);
  *   "noop"    -> do nothing (an empty/placeholder slot).
+ * A command that runs the mx4-media helper also carries its mediaVerb
+ * ("next", "volume-up", ...): a media ring runs those inside the overlay.
  */
 struct MenuItem
 {
@@ -25,6 +27,7 @@ struct MenuItem
     QString actionType;     // "command" | "submenu" | "back" | "noop"
     QStringList argv;       // launch argument vector (argv[0] = program)
     QString submenuId;      // for actionType=="submenu": the menu id to open
+    QString mediaVerb = {}; // the mx4-media action of a command ("" if none)
 };
 
 /**
@@ -52,6 +55,11 @@ struct MenuItem
  *   6/submenu=apps-system        ; slot 6 opens [radial:apps-system]
  * A "submenu" key takes precedence over "command". The overlay shows a "Back"
  * hub at the center of any opened sub-ring, so no Back slot is needed.
+ *
+ * Media rings: "style = media" in a ring's section makes it a media ring (the
+ * playing track, a volume gauge, media actions that keep the ring open; its
+ * center stays its own action). "submenu = media" opens [radial:media], or
+ * the built-in Media controls ring when that section is absent.
  */
 class MenuConfig
 {
@@ -70,6 +78,10 @@ public:
     // The ring segments, in clockwise order starting at 12 o'clock.
     const QVector<MenuItem> &segments() const { return m_segments; }
 
+    // The ring's "style" key ("" or "media").
+    QString style() const { return m_style; }
+    bool isMediaRing() const;
+
     // Absolute path of the shared config file (may not exist).
     static QString configPath();
 
@@ -81,8 +93,10 @@ private:
     bool loadFromGroup(const RawIni &ini, const QString &groupName);
     void loadFromIniOrDefault();
     void loadBuiltinDefault();
+    void loadBuiltinMedia();
 
     QString m_menuId;
+    QString m_style;
     MenuItem m_center;
     QVector<MenuItem> m_segments;
 };

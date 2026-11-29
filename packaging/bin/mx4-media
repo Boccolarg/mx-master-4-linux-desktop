@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# mx4-media — media actions for the ring (or any hotkey), with no playerctl.
+#
+#   mx4-media [play-pause]   play or pause what is playing
+#   mx4-media next|previous  skip tracks
+#   mx4-media forward|rewind seek 10 seconds ahead or back
+#   mx4-media raise          bring the player's window forward
+#   mx4-media volume-up|volume-down|mute
+#                            the default output's volume (5 % steps; up and
+#                            down also unmute), through wpctl or pactl
+#
+# Player actions go to the active MPRIS player over the session bus, so they
+# reach browser video (YouTube), music players, etc. even when the player is
+# NOT focused: the one currently "Playing" if any, else the first player.
+#
+# A media ring runs these same actions inside the overlay; this helper is what
+# a media slot in an ordinary ring runs. Keep the action names in step with
+# mediaVerbs() in common/DesktopDefaults.h and MEDIA_ACTIONS in
+# daemon/mx4d/settings/model.py. mx4-playpause is the older name.
+set -euo pipefail
+
+PROG="$(basename "$0")"
+VOLUME_STEP=5
+SEEK_US=10000000
+
+usage() {
+    echo "usage: ${PROG} [play-pause|next|previous|forward|rewind|raise|" \
+         "volume-up|volume-down|mute]" >&2
+    exit 2
+}
+
+[ $# -le 1 ] || usage
+ACTION="${1:-play-pause}"
+
+# --- volume (the sound server, no player needed) ---------------------------
+volume() {
+    if command -v wpctl >/dev/null 2>&1; then
+        local sink=@DEFAULT_AUDIO_SINK@
+        case "$1" in
+            volume-up)
+                wpctl set-mute "${sink}" 0
+                wpctl set-volume -l 1.0 "${sink}" "${VOLUME_STEP}%+" ;;
+            volume-down)
+                wpctl set-mute "${sink}" 0
+                wpctl set-volume "${sink}" "${VOLUME_STEP}%-" ;;
+            mute) wpctl set-mute "${sink}" toggle ;;
+        esac
+    elif command -v pactl >/dev/null 2>&1; then
+        local sink=@DEFAULT_SINK@
+        case "$1" in
+            volume-up)
+                pactl set-sink-mute "${sink}" 0
+                pactl set-sink-volume "${sink}" "+${VOLUME_STEP}%" ;;
+            volume-down)
+                pactl set-sink-mute "${sink}" 0
+                pactl set-sink-volume "${sink}" "-${VOLUME_STEP}%" ;;
+            mute) pactl set-sink-mute "${sink}" toggle ;;
+        esac
+    else
+        echo "${PROG}: neither wpctl nor pactl is installed" >&2
+        exit 1
+    fi
+}
+
+case "${ACTION}" in
+    volume-up|volume-down|mute) volume "${ACTION}"; exit 0 ;;
+    play-pause|toggle) IFACE=Player; METHOD=PlayPause; ARGS=() ;;
+    next) IFACE=Player; METHOD=Next; ARGS=() ;;
+    previous|prev) IFACE=Player; METHOD=Previous; ARGS=() ;;
+    forward) IFACE=Player; METHOD=Seek; ARGS=("int64:${SEEK_US}") ;;
+    rewind) IFACE=Player; METHOD=Seek; ARGS=("int64:-${SEEK_US}") ;;
+    raise) IFACE=""; METHOD=Raise; ARGS=() ;;
+    *) usage ;;
+esac
+
+# --- the player (MPRIS over the session bus) --------------------------------
+# --type=method_call is required: without it (or --print-reply) dbus-send
+# emits a *signal*, which the player silently ignores.
+list_players() {
+    dbus-send --session --type=method_call --print-reply \
+        --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus.ListNames 2>/dev/null \
+      | grep -o 'org\.mpris\.MediaPlayer2\.[^"]*' || true
+}
+
+# A player's PlaybackStatus (Playing|Paused|Stopped|"").
+status() {
+    dbus-send --session --print-reply --dest="$1" /org/mpris/MediaPlayer2 \
+        org.freedesktop.DBus.Properties.Get \
+        string:org.mpris.MediaPlayer2.Player string:PlaybackStatus 2>/dev/null \
+      | grep -o '"[A-Za-z]*"' | tail -1 | tr -d '"' || true
+}
+
+players="$(list_players)"
+if [ -z "${players}" ]; then
+    echo "${PROG}: no MPRIS media player on the session bus" >&2
+    exit 1
+fi
+
+# MPRIS bus names never contain spaces, so word-splitting is safe here.
+target=""
+first=""
+for p in ${players}; do
+    [ -z "${first}" ] && first="${p}"
+    if [ "$(status "${p}")" = "Playing" ]; then
+        target="${p}"
+        break
+    fi
+done
+[ -z "${target}" ] && target="${first}"
+
+dbus-send --session --type=method_call --print-reply --dest="${target}" \
+    /org/mpris/MediaPlayer2 "org.mpris.MediaPlayer2${IFACE:+.${IFACE}}.${METHOD}" \
+    "${ARGS[@]}" >/dev/null

@@ -3,19 +3,40 @@ import QtQuick.Shapes
 
 // Root overlay surface. Translucent full-window; the ring is centered. Pointer
 // angle drives Radial.highlightFromAngle; release commits; Escape / outside
-// click cancels. "Radial" is the RadialController context property from C++.
+// click cancels; right-click / Backspace goes back to the parent ring.
+// "Radial" is the RadialController context property from C++.
+//
+// A media ring (Radial.mediaMode) also shows the playing track ("Media", the
+// MprisController) above the ring, its cover in the hub, and a volume gauge
+// ("Volume", the VolumeController) around it: drag the gauge or turn the
+// wheel to change the volume, tilt or turn the thumb wheel to seek.
 Rectangle {
     id: root
     color: "transparent"
     focus: true
 
-    // Geometry of the ring.
+    // Geometry of the ring. The window leaves a margin around it for a media
+    // ring's track line and volume gauge.
     readonly property real cx: width / 2
     readonly property real cy: height / 2
     readonly property real innerRadius: 72
-    readonly property real outerRadius: Math.min(width, height) / 2 - 30
+    readonly property real outerRadius: Math.min(width, height) / 2 - 70
     // Dead-zone radius: pointer inside this targets the center hub.
     readonly property real deadZone: innerRadius
+
+    readonly property bool media: Radial.mediaMode
+    readonly property color accent: Qt.rgba(0.20, 0.55, 0.95, 0.95)
+    readonly property color panelColor: Qt.rgba(0.10, 0.11, 0.16,
+                                                 Math.max(ringOpacity, 0.85))
+
+    // Volume gauge: an arc just outside the ring, 300 degrees clockwise from
+    // 7 o'clock to 5 o'clock (angles clockwise from 12 o'clock); the gap at
+    // 6 o'clock holds the level.
+    readonly property real gaugeRadius: outerRadius + 18
+    readonly property real gaugeStart: 210
+    readonly property real gaugeSweep: 300
+    readonly property bool showGauge: media && Volume.available
+    readonly property real volumeFrac: Math.max(0, Math.min(1, Volume.percent / 100))
 
     // Open animation driver (0 -> 1).
     property real openProgress: 0.0
@@ -24,6 +45,28 @@ Rectangle {
         from: 0.0; to: 1.0
         duration: 180
         easing.type: Easing.OutCubic
+    }
+
+    // Whether a media action can run now (dims the slots that cannot).
+    function verbEnabled(verb) {
+        if (!root.media || !verb)
+            return true;
+        switch (verb) {
+        case "next": return Media.available && Media.canGoNext;
+        case "previous": return Media.available && Media.canGoPrevious;
+        case "forward":
+        case "rewind": return Media.available && Media.canSeek;
+        case "play-pause":
+        case "raise": return Media.available;
+        default: return Volume.available; // volume-up / volume-down / mute
+        }
+    }
+
+    // A point on the gauge circle at a clock angle (degrees from 12 o'clock).
+    function gaugePoint(deg) {
+        const rad = deg * Math.PI / 180;
+        return Qt.point(root.cx + root.gaugeRadius * Math.sin(rad),
+                        root.cy - root.gaugeRadius * Math.cos(rad));
     }
 
     // Soft dim backdrop so the menu reads on any wallpaper. Clicking outside the
@@ -38,9 +81,12 @@ Rectangle {
     // icons/labels follow it only when [radial] icons_follow_opacity is on.
     readonly property real contentOpacity: iconsFollowOpacity ? ringOpacity : 1.0
 
-    // The whole ring scales/fades in.
+    // The whole ring scales/fades in. It sits above the pointer tracker so the
+    // media ring's pills get their clicks; everything else in it lets the
+    // pointer through to the tracker.
     Item {
         id: ring
+        z: 1
         anchors.fill: parent
         opacity: root.openProgress
         scale: 0.85 + 0.15 * root.openProgress
@@ -65,11 +111,13 @@ Rectangle {
                 property real gap: 3
                 startAngle: (-90 - (360 / n) / 2) + index * (360 / n) + gap / 2
                 sweep: (360 / n) - gap
-                label: modelData.label
+                label: (root.media && modelData.verb === "mute" && Volume.muted)
+                       ? "Unmute" : modelData.label
                 iconName: modelData.icon
                 highlighted: Radial.highlightedIndex === index
                 fillAlpha: ringOpacity
                 contentOpacity: root.contentOpacity
+                                * (root.verbEnabled(modelData.verb) ? 1.0 : 0.4)
             }
         }
 
@@ -88,16 +136,68 @@ Rectangle {
             border.width: Radial.centerHighlighted ? 2.5 : 1.0
             Behavior on color { ColorAnimation { duration: 120 } }
 
+            // A media ring's hub shows the cover, clipped to the circle.
+            Canvas {
+                id: cover
+                anchors.fill: parent
+                visible: root.media && hasArt
+                property string src: root.media && Media.available ? Media.artUrl : ""
+                property bool hasArt: false
+                onSrcChanged: {
+                    hasArt = false;
+                    if (src.length && isImageLoaded(src))
+                        hasArt = true;
+                    else if (src.length)
+                        loadImage(src);
+                    requestPaint();
+                }
+                onImageLoaded: {
+                    if (src.length && isImageLoaded(src)) {
+                        hasArt = true;
+                        requestPaint();
+                    }
+                }
+                onPaint: {
+                    const ctx = getContext("2d");
+                    ctx.reset();
+                    if (!hasArt)
+                        return;
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(width / 2, height / 2, width / 2, 0, 2 * Math.PI);
+                    ctx.closePath();
+                    ctx.clip();
+                    ctx.drawImage(src, 0, 0, width, height);
+                    ctx.restore();
+                }
+            }
+            // Veil over the cover so the play/pause glyph reads; blue when
+            // the hub is the target.
+            Rectangle {
+                anchors.fill: parent
+                radius: width / 2
+                visible: cover.visible
+                color: Radial.centerHighlighted ? Qt.rgba(0.20, 0.55, 0.95, 0.55)
+                                                : Qt.rgba(0, 0, 0, 0.45)
+                border.color: hub.border.color
+                border.width: hub.border.width
+            }
+
             Column {
                 anchors.centerIn: parent
                 spacing: 3
                 opacity: root.contentOpacity
+                readonly property bool playPause: root.media
+                                                  && Radial.centerVerb === "play-pause"
                 Image {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 44; height: 44
                     fillMode: Image.PreserveAspectFit
-                    source: Radial.centerIcon.length
-                            ? ("image://theme/" + Radial.centerIcon) : ""
+                    source: parent.playPause
+                            ? ("image://theme/" + (Media.playing ? "media-playback-pause"
+                                                                 : "media-playback-start"))
+                            : (Radial.centerIcon.length
+                               ? ("image://theme/" + Radial.centerIcon) : "")
                     visible: status === Image.Ready
                 }
                 Text {
@@ -105,11 +205,139 @@ Rectangle {
                     width: root.innerRadius * 2 - 24
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
-                    text: Radial.centerLabel
+                    text: parent.playPause ? (Media.playing ? "Pause" : "Play")
+                                           : Radial.centerLabel
                     color: "white"
                     font.pixelSize: 13
                     font.bold: true
                 }
+            }
+        }
+
+        // --- media ring: volume gauge ----------------------------------------
+        Shape {
+            anchors.fill: parent
+            visible: root.showGauge
+            ShapePath { // groove
+                fillColor: "transparent"
+                strokeColor: Qt.rgba(0.10, 0.11, 0.16, Math.max(ringOpacity, 0.7))
+                strokeWidth: 12
+                capStyle: ShapePath.RoundCap
+                PathAngleArc {
+                    centerX: root.cx; centerY: root.cy
+                    radiusX: root.gaugeRadius; radiusY: root.gaugeRadius
+                    startAngle: root.gaugeStart - 90
+                    sweepAngle: root.gaugeSweep
+                }
+            }
+            ShapePath { // level
+                fillColor: "transparent"
+                strokeColor: Volume.muted ? Qt.rgba(1, 1, 1, 0.35) : root.accent
+                strokeWidth: 6
+                capStyle: ShapePath.RoundCap
+                PathAngleArc {
+                    centerX: root.cx; centerY: root.cy
+                    radiusX: root.gaugeRadius; radiusY: root.gaugeRadius
+                    startAngle: root.gaugeStart - 90
+                    sweepAngle: Math.max(0.5, root.gaugeSweep * root.volumeFrac)
+                }
+            }
+        }
+        Rectangle { // knob at the level's end
+            visible: root.showGauge
+            width: 14; height: 14; radius: 7
+            readonly property point at: root.gaugePoint(
+                root.gaugeStart + root.gaugeSweep * root.volumeFrac)
+            x: at.x - width / 2
+            y: at.y - height / 2
+            color: "white"
+            border.color: Qt.rgba(0, 0, 0, 0.35)
+        }
+
+        // --- media ring: level (click to mute) --------------------------------
+        Rectangle {
+            id: levelPill
+            visible: root.showGauge
+            z: 2
+            width: levelRow.implicitWidth + 20
+            height: 28
+            radius: height / 2
+            x: root.cx - width / 2
+            y: root.cy + root.gaugeRadius - height / 2
+            color: root.panelColor
+            border.color: Qt.rgba(1, 1, 1, levelTap.containsMouse ? 0.5 : 0.15)
+            Row {
+                id: levelRow
+                anchors.centerIn: parent
+                spacing: 6
+                Image {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 18; height: 18
+                    source: "image://theme/" + (Volume.muted || Volume.percent === 0
+                        ? "audio-volume-muted"
+                        : Volume.percent < 34 ? "audio-volume-low"
+                        : Volume.percent < 67 ? "audio-volume-medium"
+                        : "audio-volume-high")
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Volume.muted ? "Muted" : Volume.percent + "%"
+                    color: "white"
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+            }
+            MouseArea {
+                id: levelTap
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: Radial.runMediaAction("mute")
+            }
+        }
+
+        // --- media ring: the playing track (click to show the player) ---------
+        Rectangle {
+            id: trackPill
+            visible: root.media
+            z: 2
+            width: Math.min(trackRow.implicitWidth + 28, root.width - 40)
+            height: 32
+            radius: height / 2
+            x: root.cx - width / 2
+            y: root.cy - root.gaugeRadius - 24 - height / 2
+            color: root.panelColor
+            border.color: Qt.rgba(1, 1, 1, trackTap.containsMouse && Media.available
+                                           ? 0.5 : 0.15)
+            Row {
+                id: trackRow
+                anchors.centerIn: parent
+                spacing: 8
+                Image {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 18; height: 18
+                    visible: Media.available
+                    source: Media.available ? "image://theme/" + Media.playerIcon : ""
+                }
+                Text {
+                    id: trackText
+                    anchors.verticalCenter: parent.verticalCenter
+                    // Grow with the text, up to what the pill allows.
+                    width: Math.min(implicitWidth, root.width - 96)
+                    elide: Text.ElideRight
+                    text: !Media.available ? "Nothing playing"
+                          : (Media.title.length ? Media.title : "Unknown title")
+                            + (Media.artist.length ? "  ·  " + Media.artist : "")
+                    color: Media.available ? "white" : Qt.rgba(1, 1, 1, 0.7)
+                    font.pixelSize: 14
+                    font.bold: Media.available
+                }
+            }
+            MouseArea {
+                id: trackTap
+                anchors.fill: parent
+                hoverEnabled: true
+                enabled: Media.available
+                onClicked: Radial.runMediaAction("raise")
             }
         }
     }
@@ -118,7 +346,7 @@ Rectangle {
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 56
+        anchors.bottomMargin: root.media ? 8 : 56
         visible: Radial.flickMode
         opacity: root.openProgress * 0.9
         text: "slide to aim · release to pick"
@@ -135,28 +363,90 @@ Rectangle {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
 
-        function feed(px, py) {
+        // Dragging along the volume gauge (a media ring only).
+        property bool draggingVolume: false
+        // Wheel travel not yet turned into a step (120 = one notch).
+        property real wheelY: 0
+        property real wheelX: 0
+
+        function polar(px, py) {
             const dx = px - root.cx;
             const dy = py - root.cy;
-            const radius = Math.sqrt(dx * dx + dy * dy);
             // Angle measured CW from 12 o'clock, in [0,360).
             let deg = Math.atan2(dx, -dy) * 180 / Math.PI;
             if (deg < 0) deg += 360;
-            Radial.highlightFromAngle(deg, radius, root.deadZone);
+            return { deg: deg, radius: Math.sqrt(dx * dx + dy * dy) };
         }
 
-        onPositionChanged: (mouse) => feed(mouse.x, mouse.y)
+        function onGauge(p) {
+            return root.showGauge && Math.abs(p.radius - root.gaugeRadius) <= 16;
+        }
+
+        // The volume at a gauge angle; the gap snaps to the nearer end.
+        function volumeAt(deg) {
+            let rel = deg - root.gaugeStart;
+            if (rel < 0) rel += 360;
+            if (rel > root.gaugeSweep)
+                return rel > (root.gaugeSweep + 360) / 2 ? 0 : 100;
+            return Math.round(rel / root.gaugeSweep * 100);
+        }
+
+        function feed(px, py) {
+            const p = polar(px, py);
+            if (onGauge(p))
+                Radial.clearHighlight(); // a click here sets the volume
+            else
+                Radial.highlightFromAngle(p.deg, p.radius, root.deadZone);
+        }
+
+        onPressed: (mouse) => {
+            const p = polar(mouse.x, mouse.y);
+            if (mouse.button === Qt.LeftButton && onGauge(p)) {
+                draggingVolume = true;
+                Radial.clearHighlight();
+                Volume.setPercent(volumeAt(p.deg));
+            }
+        }
+
+        onPositionChanged: (mouse) => {
+            if (draggingVolume) {
+                Volume.setPercent(volumeAt(polar(mouse.x, mouse.y).deg));
+                return;
+            }
+            feed(mouse.x, mouse.y);
+        }
 
         onReleased: (mouse) => {
+            if (draggingVolume) {
+                draggingVolume = false;
+                return;
+            }
+            if (mouse.button === Qt.RightButton) {
+                Radial.back();
+                return;
+            }
             // A click outside the ring cancels; otherwise commit the highlight.
-            const dx = mouse.x - root.cx;
-            const dy = mouse.y - root.cy;
-            const radius = Math.sqrt(dx * dx + dy * dy);
-            if (radius > root.outerRadius + 20) {
+            const p = polar(mouse.x, mouse.y);
+            if (p.radius > (root.media ? root.gaugeRadius : root.outerRadius) + 20) {
                 Radial.cancel();
             } else {
                 Radial.commit();
             }
+        }
+
+        // In a media ring the wheel sets the volume and the thumb wheel seeks.
+        onWheel: (wheel) => {
+            if (!root.media) {
+                wheel.accepted = false;
+                return;
+            }
+            wheelY += wheel.angleDelta.y;
+            wheelX += wheel.angleDelta.x;
+            while (wheelY >= 120) { Volume.stepBy(5); wheelY -= 120; }
+            while (wheelY <= -120) { Volume.stepBy(-5); wheelY += 120; }
+            // Positive x is a scroll to the left: seek back.
+            while (wheelX >= 120) { Media.seekBy(-5000000); wheelX -= 120; }
+            while (wheelX <= -120) { Media.seekBy(5000000); wheelX += 120; }
         }
     }
 
@@ -165,6 +455,10 @@ Rectangle {
         switch (event.key) {
         case Qt.Key_Escape:
             Radial.cancel();
+            event.accepted = true;
+            break;
+        case Qt.Key_Backspace:
+            Radial.back();
             event.accepted = true;
             break;
         case Qt.Key_Return:

@@ -72,11 +72,12 @@ void RadialController::setMenu(const MenuConfig &config)
 void RadialController::applyMenu(const MenuConfig &config, bool asSubmenu)
 {
     // In a sub-ring the center hub becomes "Back" (return to the parent); at
-    // the root it is the configured center action.
-    m_center = asSubmenu
-        ? MenuItem{QStringLiteral("back"), QStringLiteral("Back"),
-                   QStringLiteral("go-previous"), QStringLiteral("back"),
-                   {}, {}}
+    // the root it is the configured center action. A media ring keeps its own
+    // center (play/pause) even as a sub-ring: right-click goes back instead.
+    m_mediaMode = config.isMediaRing();
+    m_center = (asSubmenu && !m_mediaMode)
+        ? MenuItem {QStringLiteral("back"), QStringLiteral("Back"),
+              QStringLiteral("go-previous"), QStringLiteral("back"), {}, {}}
         : config.center();
     m_items = config.segments();
 
@@ -87,6 +88,7 @@ void RadialController::applyMenu(const MenuConfig &config, bool asSubmenu)
         m.insert(QStringLiteral("id"), item.id);
         m.insert(QStringLiteral("label"), item.label);
         m.insert(QStringLiteral("icon"), item.iconName);
+        m.insert(QStringLiteral("verb"), item.mediaVerb);
         m_segments.push_back(m);
     }
 
@@ -105,6 +107,8 @@ void RadialController::enterSubmenu(const QString &submenuId)
                      << "from" << m_currentMenuId;
     m_menuStack.push_back(m_currentMenuId);
     m_currentMenuId = submenuId;
+    // A flick that picked this submenu ended with the release.
+    endFlick();
     if (m_haptics) {
         m_haptics->tick(); // a light nav tick, not the commit confirm buzz
     }
@@ -168,6 +172,16 @@ void RadialController::highlightFromAngle(qreal deg, qreal radius, qreal deadZon
     setHighlightedIndex(idx);
 }
 
+void RadialController::clearHighlight()
+{
+    if (m_highlightedIndex < 0 && !m_pointerEngaged) {
+        return;
+    }
+    m_pointerEngaged = false;
+    m_highlightedIndex = -1;
+    emit highlightChanged();
+}
+
 void RadialController::highlightNext()
 {
     m_pointerEngaged = true;
@@ -201,15 +215,20 @@ void RadialController::launch(const MenuItem &item)
     // SECURITY: argv launch only. No shell, no string interpolation, so menu
     // labels/commands can never inject. argv[0] is the program; the rest are
     // literal arguments.
-    const QString program = item.argv.first();
-    const QStringList args = item.argv.mid(1);
-    qCInfo(lcRadial) << "launching" << item.id << program << args;
-    const QStringList argv = launchArgv(program, args);
-    const bool ok = QProcess::startDetached(argv.first(), argv.mid(1));
-    if (!ok) {
-        qCWarning(lcRadial) << "failed to start" << program
+    qCInfo(lcRadial) << "launching" << item.id << item.argv;
+    if (!startProgram(item.argv)) {
+        qCWarning(lcRadial) << "failed to start" << item.argv.first()
                             << "(not on PATH?) for action" << item.id;
     }
+}
+
+bool RadialController::startProgram(const QStringList &argv)
+{
+    if (argv.isEmpty()) {
+        return false;
+    }
+    const QStringList full = launchArgv(argv.first(), argv.mid(1));
+    return QProcess::startDetached(full.first(), full.mid(1));
 }
 
 void RadialController::commit()
@@ -231,6 +250,26 @@ void RadialController::commitItem(const MenuItem &item)
     }
     if (item.actionType == QLatin1String("back")) {
         goBack();
+        return;
+    }
+    // Media actions in a media ring run inside the overlay and keep it open,
+    // so you can skip several tracks or step the volume in a row. "raise"
+    // brings the player forward, so the ring closes after it.
+    if (m_mediaMode && !item.mediaVerb.isEmpty()) {
+        qCInfo(lcRadial) << "media action" << item.mediaVerb;
+        emit mediaActionRequested(item.mediaVerb);
+        emit actionChosen(item.id);
+        if (item.mediaVerb == QLatin1String("raise")) {
+            if (m_haptics) {
+                m_haptics->confirm();
+            }
+            emit dismissRequested();
+            return;
+        }
+        if (m_haptics) {
+            m_haptics->tick();
+        }
+        endFlick();
         return;
     }
     // Terminal actions: confirm tick -> argv-safe launch -> ActionChosen ->
@@ -276,6 +315,24 @@ bool RadialController::commitById(const QString &actionId)
     return false;
 }
 
+void RadialController::runMediaAction(const QString &verb)
+{
+    MenuItem item;
+    item.id = verb;
+    item.actionType = QStringLiteral("command");
+    item.mediaVerb = verb;
+    commitItem(item);
+}
+
+void RadialController::back()
+{
+    if (m_menuStack.isEmpty()) {
+        cancel();
+    } else {
+        goBack();
+    }
+}
+
 void RadialController::cancel()
 {
     if (m_haptics) {
@@ -286,6 +343,14 @@ void RadialController::cancel()
 }
 
 // -- flick (thumb-slide) steering ---------------------------------------
+void RadialController::endFlick()
+{
+    if (m_flickMode) {
+        m_flickMode = false;
+        emit flickModeChanged();
+    }
+}
+
 void RadialController::beginFlick()
 {
     if (!m_flickMode) {
@@ -302,6 +367,9 @@ void RadialController::beginFlick()
 
 void RadialController::setFlickVector(int dx, int dy)
 {
+    if (!m_flickMode) {
+        return; // no slide is steering the ring (or it already picked)
+    }
     m_pointerEngaged = true;
     const int n = m_items.size();
     if (n == 0) {
@@ -332,6 +400,9 @@ void RadialController::setFlickVector(int dx, int dy)
 
 void RadialController::commitFlick()
 {
+    if (!m_flickMode) {
+        return; // the ring was not being steered: nothing to pick
+    }
     if (m_highlightedIndex >= 0 && m_highlightedIndex < m_items.size()) {
         qCInfo(lcRadial) << "flick commit -> segment" << m_highlightedIndex;
         commitItem(m_items.at(m_highlightedIndex));

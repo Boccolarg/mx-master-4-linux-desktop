@@ -64,6 +64,8 @@ set(MX4_SOURCES
     src/OverlayService.h
     src/MprisController.cpp
     src/MprisController.h
+    src/VolumeController.cpp
+    src/VolumeController.h
     qml/qml.qrc
 )
 

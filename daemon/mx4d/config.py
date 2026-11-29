@@ -37,6 +37,11 @@ DIVERT_TRUE = "true"
 DIVERT_FALSE = "false"
 DIVERT_DEFAULT = DIVERT_AUTO
 
+# [trigger] hold_menu: the ring a hold of the panel opens. "media" is the
+# built-in Media controls ring (a [radial:media] section replaces it).
+MEDIA_RING = "media"
+HOLD_MENU_DEFAULT = MEDIA_RING
+
 
 def parse_divert_panel(value: str) -> str:
     """Normalise a ``divert_panel`` value to ``"auto"`` / ``"true"`` / ``"false"``.
@@ -162,9 +167,11 @@ class Mx4Config:
     # (radial_default_menu). The overlay resolves a menu id to its [radial:<id>]
     # section, falling back to [radial] / the built-in ring.
     trigger_tap_menu: str
+    # The ring a hold of the panel opens (default: the Media controls ring).
+    trigger_hold_menu: str
     # Thumb-slide (flick) gesture. Uses the raw-XY reporting the daemon enables
     # when it captures the panel; inert otherwise. ``trigger_flick`` gates
-    # the whole slide-driven behaviour (ring flick-to-pick + media seek-scrub);
+    # the whole slide-driven behaviour (flick-to-pick, also in a held ring);
     # ``trigger_flick_start`` is the raw-sensor displacement magnitude a press
     # must accumulate before it is treated as a flick rather than a tap/hold.
     trigger_flick: bool
@@ -204,6 +211,7 @@ class Mx4Config:
         _set(p, "trigger", "waveform", self.trigger_waveform)
         _set(p, "trigger", "hold_threshold", str(self.trigger_hold_threshold))
         _set(p, "trigger", "tap_menu", self.trigger_tap_menu)
+        _set(p, "trigger", "hold_menu", self.trigger_hold_menu)
         _set(p, "trigger", "flick", _b(self.trigger_flick))
         _set(p, "trigger", "flick_start", str(self.trigger_flick_start))
         # Use the SAME key the C++ overlay reads (QSettings "center/command")
@@ -310,9 +318,12 @@ def _default_parser() -> configparser.ConfigParser:
         # Which menu a tap vs. a hold opens. Empty -> the default menu. They are
         # separate so a tap and a hold can summon different rings if desired.
         "tap_menu": "",
+        # The ring a hold opens; "media" is the built-in Media controls ring
+        # (or [radial:media]), "default" the main ring, or any [radial:<id>].
+        "hold_menu": HOLD_MENU_DEFAULT,
         # Thumb-slide gesture: while pressed, a slide opens the ring and the
         # highlighted segment follows the slide direction (release activates);
-        # while the media panel is up, a horizontal slide scrubs the seek bar.
+        # a slide after a hold steers the ring the hold opened the same way.
         # Uses the raw-XY reporting enabled together with the capture; harmless
         # when off. flick_start is the raw displacement that distinguishes a slide
         # from an incidental wobble during a tap/hold (bigger = harder to trigger).
@@ -398,6 +409,8 @@ def _build(parser: configparser.ConfigParser) -> Mx4Config:
         trigger_waveform=get("trigger", "waveform"),
         trigger_hold_threshold=getfloat("trigger", "hold_threshold"),
         trigger_tap_menu=get("trigger", "tap_menu", fallback="").strip(),
+        trigger_hold_menu=get("trigger", "hold_menu", fallback="").strip()
+        or HOLD_MENU_DEFAULT,
         trigger_flick=getbool("trigger", "flick"),
         trigger_flick_start=getint("trigger", "flick_start"),
         radial_center_action=center,

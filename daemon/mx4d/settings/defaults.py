@@ -1,8 +1,9 @@
-"""The built-in ring, for a config that has none yet.
+"""The built-in rings, for a config that has none yet.
 
-Mirrors ``builtinRing()`` in common/DesktopDefaults.h, which the overlay shows
-until a ring is configured; keep the two in step. The center comes from
-mx4d.config.detect_task_manager, which the daemon writes on first run.
+Mirrors ``builtinRing()`` and ``mediaRing()`` in common/DesktopDefaults.h, which
+the overlay shows until a ring is configured; keep the two in step. The main
+ring's center comes from mx4d.config.detect_task_manager, which the daemon
+writes on first run.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from ..config import (
     current_desktop,
     detect_task_manager,
 )
-from .model import DEFAULT_RING, Ring, Slot
+from .model import DEFAULT_RING, MEDIA_RING, MEDIA_STYLE, Ring, Slot, media_command
 
 Has = Callable[[str], bool]
 
@@ -107,10 +108,6 @@ def lock_screen(desktop: str, has: Has) -> list[str]:
     return _first(has, candidates, ["loginctl", "lock-session"])
 
 
-def play_pause(has: Has) -> list[str]:
-    return _first(has, [["mx4-playpause"]], ["playerctl", "play-pause"])
-
-
 def builtin_ring(
     desktop: Optional[str] = None,
     has: Optional[Has] = None,
@@ -154,10 +151,11 @@ def builtin_ring(
                 cmd(next_desktop(desktop, has)),
             ),
             Slot(
-                "playpause",
-                "Play / Pause",
-                "media-playback-start",
-                cmd(play_pause(has)),
+                "media",
+                "Media",
+                _first_icon(has_icon, ["applications-multimedia", "multimedia-player"]),
+                "",
+                MEDIA_RING,
             ),
             Slot(
                 "lock",
@@ -172,5 +170,38 @@ def builtin_ring(
                 cmd(terminal(desktop, has)),
             ),
             Slot("custom", "Custom", "application-x-executable", ""),
+        ],
+    )
+
+
+def media_ring(has_icon: Optional[Has] = None) -> Ring:
+    """The built-in Media controls ring (until ``[radial:media]`` exists).
+
+    Volume on the vertical axis, forward actions on the right, backward ones
+    on the left; the center plays or pauses.
+    """
+    has_icon = has_icon or (lambda name: True)
+
+    def slot(slot_id: str, label: str, icon: str, action: str) -> Slot:
+        return Slot(slot_id, label, icon, media_command(action))
+
+    return Ring(
+        id=MEDIA_RING,
+        style=MEDIA_STYLE,
+        center=slot("playpause", "Play / Pause", "media-playback-start", "play-pause"),
+        slots=[
+            slot("volumeup", "Volume Up", "audio-volume-high", "volume-up"),
+            slot("forward", "Forward 10 s", "media-seek-forward", "forward"),
+            slot("next", "Next", "media-skip-forward", "next"),
+            slot("mute", "Mute", "audio-volume-muted", "mute"),
+            slot("volumedown", "Volume Down", "audio-volume-low", "volume-down"),
+            slot(
+                "player",
+                "Show Player",
+                _first_icon(has_icon, ["go-jump", "multimedia-player"]),
+                "raise",
+            ),
+            slot("previous", "Previous", "media-skip-backward", "previous"),
+            slot("rewind", "Back 10 s", "media-seek-backward", "rewind"),
         ],
     )

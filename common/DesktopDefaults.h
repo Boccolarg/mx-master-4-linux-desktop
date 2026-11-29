@@ -66,14 +66,72 @@ struct Environment
         = [](const QString &name) { return QIcon::hasThemeIcon(name); };
 };
 
-// One ring slot. An empty argv means "does nothing" (a placeholder slot).
+// One ring slot. An empty argv means "does nothing" (a placeholder slot); a
+// submenu opens that ring instead of running anything.
 struct Slot
 {
     QString id;
     QString label;
     QString icon;
     QStringList argv;
+    QString submenu = {};
 };
+
+// The built-in Media controls ring: what a slot with "submenu = media" opens,
+// and what a hold of the thumb panel opens by default. A [radial:media]
+// section in config.ini replaces it.
+inline constexpr char kMediaRing[] = "media";
+
+// A ring with "style = media" shows the playing track, a volume gauge and
+// runs its media actions inside the overlay, staying open between them.
+inline constexpr char kMediaStyle[] = "media";
+
+// Media actions, run by the mx4-media helper (or inside the overlay while a
+// media ring is up). Keep in step with MEDIA_ACTIONS in settings/model.py
+// and with packaging/bin/mx4-media.
+inline const QStringList &mediaVerbs()
+{
+    static const QStringList verbs = {QStringLiteral("play-pause"),
+        QStringLiteral("next"), QStringLiteral("previous"),
+        QStringLiteral("forward"), QStringLiteral("rewind"),
+        QStringLiteral("volume-up"), QStringLiteral("volume-down"),
+        QStringLiteral("mute"), QStringLiteral("raise")};
+    return verbs;
+}
+
+// The media action a command runs: "mx4-media next" -> "next". A bare helper
+// plays or pauses, and the older mx4-playpause name works the same. Empty
+// when the command is anything else.
+inline QString mediaVerb(const QStringList &argv)
+{
+    if (argv.isEmpty()) {
+        return {};
+    }
+    const QString program = argv.first().section(QLatin1Char('/'), -1);
+    if (program != QLatin1String("mx4-media")
+        && program != QLatin1String("mx4-playpause")) {
+        return {};
+    }
+    if (argv.size() == 1) {
+        return QStringLiteral("play-pause");
+    }
+    if (argv.size() > 2) {
+        return {};
+    }
+    const QString verb = argv.at(1);
+    if (verb == QLatin1String("toggle")) {
+        return QStringLiteral("play-pause");
+    }
+    if (verb == QLatin1String("prev")) {
+        return QStringLiteral("previous");
+    }
+    return mediaVerbs().contains(verb) ? verb : QString();
+}
+
+inline QStringList mediaCommand(const QString &verb)
+{
+    return {QStringLiteral("mx4-media"), verb};
+}
 
 inline QStringList firstInstalled(const Environment &env,
     const QVector<QStringList> &candidates, const QStringList &fallback)
@@ -214,13 +272,6 @@ inline QStringList lockScreen(const Environment &env)
         {QStringLiteral("loginctl"), QStringLiteral("lock-session")});
 }
 
-inline QStringList playPause(const Environment &env)
-{
-    // mx4-playpause ships with this project and needs nothing else.
-    return firstInstalled(env, {{QStringLiteral("mx4-playpause")}},
-        {QStringLiteral("playerctl"), QStringLiteral("play-pause")});
-}
-
 inline Slot taskManagerCenter(const Environment &env)
 {
     return {QStringLiteral("taskmanager"), QStringLiteral("Task Manager"),
@@ -248,14 +299,55 @@ inline QVector<Slot> builtinRing(const Environment &env)
                     QStringLiteral("workspace-switcher"),
                     QStringLiteral("user-desktop")}),
             nextDesktop(env)},
-        {QStringLiteral("playpause"), QStringLiteral("Play / Pause"),
-            QStringLiteral("media-playback-start"), playPause(env)},
+        {QStringLiteral("media"), QStringLiteral("Media"),
+            firstIcon(env,
+                {QStringLiteral("applications-multimedia"),
+                    QStringLiteral("multimedia-player")}),
+            {}, QString::fromLatin1(kMediaRing)},
         {QStringLiteral("lock"), QStringLiteral("Lock Screen"),
             QStringLiteral("system-lock-screen"), lockScreen(env)},
         {QStringLiteral("terminal"), QStringLiteral("Terminal"),
             QStringLiteral("utilities-terminal"), terminal(env)},
         {QStringLiteral("custom"), QStringLiteral("Custom"),
             QStringLiteral("application-x-executable"), {}},
+    };
+}
+
+// The Media controls ring's center: play or pause what is playing.
+inline Slot mediaCenter()
+{
+    return {QStringLiteral("playpause"), QStringLiteral("Play / Pause"),
+        QStringLiteral("media-playback-start"),
+        mediaCommand(QStringLiteral("play-pause"))};
+}
+
+// The Media controls ring, clockwise from 12 o'clock: volume up and down on
+// the vertical axis, forward actions on the right, backward ones on the left.
+inline QVector<Slot> mediaRing(const Environment &env)
+{
+    const auto slot = [](const char *id, const char *label, const QString &icon,
+                          const char *verb) {
+        return Slot {QString::fromLatin1(id), QString::fromLatin1(label), icon,
+            mediaCommand(QString::fromLatin1(verb))};
+    };
+    return {
+        slot("volumeup", "Volume Up", QStringLiteral("audio-volume-high"),
+            "volume-up"),
+        slot("forward", "Forward 10 s", QStringLiteral("media-seek-forward"),
+            "forward"),
+        slot("next", "Next", QStringLiteral("media-skip-forward"), "next"),
+        slot("mute", "Mute", QStringLiteral("audio-volume-muted"), "mute"),
+        slot("volumedown", "Volume Down", QStringLiteral("audio-volume-low"),
+            "volume-down"),
+        slot("player", "Show Player",
+            firstIcon(env,
+                {QStringLiteral("go-jump"),
+                    QStringLiteral("multimedia-player")}),
+            "raise"),
+        slot("previous", "Previous", QStringLiteral("media-skip-backward"),
+            "previous"),
+        slot("rewind", "Back 10 s", QStringLiteral("media-seek-backward"),
+            "rewind"),
     };
 }
 

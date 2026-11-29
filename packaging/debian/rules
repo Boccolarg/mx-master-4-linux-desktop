@@ -62,7 +62,9 @@ override_dh_auto_install:
 	install -Dm644 packaging/applications/mx4-config.desktop \
 	  $(DESTDIR)/usr/share/applications/mx4-config.desktop
 	install -Dm755 packaging/bin/mx4-show $(DESTDIR)/usr/bin/mx4-show
-	# mx4-playpause: MPRIS play/pause helper (qdbus6/qdbus, dbus-send fallback).
+	# mx4-media: media actions (MPRIS via dbus-send, volume via wpctl/pactl);
+	# mx4-playpause is its older name.
+	install -Dm755 packaging/bin/mx4-media $(DESTDIR)/usr/bin/mx4-media
 	install -Dm755 packaging/bin/mx4-playpause $(DESTDIR)/usr/bin/mx4-playpause
 	# mx4-keys: keyboard-shortcut slots for per-app rings (xdotool, xprop).
 	install -Dm755 packaging/bin/mx4-keys $(DESTDIR)/usr/bin/mx4-keys

@@ -30,6 +30,11 @@ class RadialController : public QObject
     // True while the ring is being steered by a thumb-slide (flick) rather than
     // the mouse pointer; QML uses it to show a "slide to pick" affordance.
     Q_PROPERTY(bool flickMode READ flickMode NOTIFY flickModeChanged)
+    // True while a media ring ("style = media") is shown: QML then draws the
+    // playing track and the volume gauge, and media actions keep it open.
+    Q_PROPERTY(bool mediaMode READ mediaMode NOTIFY menuChanged)
+    // The center's media action ("play-pause", ...), or "" when it has none.
+    Q_PROPERTY(QString centerVerb READ centerVerb NOTIFY menuChanged)
 
 public:
     explicit RadialController(DaemonHaptics *haptics, QObject *parent = nullptr);
@@ -43,11 +48,20 @@ public:
     int highlightedIndex() const { return m_highlightedIndex; }
     bool centerHighlighted() const { return m_highlightedIndex < 0 && m_pointerEngaged; }
     bool flickMode() const { return m_flickMode; }
+    bool mediaMode() const { return m_mediaMode; }
+    QString centerVerb() const { return m_center.mediaVerb; }
+
+    // Start a program detached, in its own systemd scope when the overlay runs
+    // as a service (so it outlives an overlay restart). argv[0] is the program.
+    static bool startProgram(const QStringList &argv);
 
 public slots:
     // deg measured clockwise from 12 o'clock (0..360). Inside the dead-zone
     // radius the QML passes a negative radius to keep the center hub active.
     void highlightFromAngle(qreal deg, qreal radius, qreal deadZone);
+
+    // Highlight nothing, not even the hub (the pointer is on the volume gauge).
+    void clearHighlight();
 
     // Keyboard navigation (arrow keys / tab).
     void highlightNext();
@@ -70,6 +84,13 @@ public slots:
     // Dismiss without acting (Escape / outside click).
     void cancel();
 
+    // Right-click / Backspace: back to the parent ring, or close at the root.
+    void back();
+
+    // Run a media action as if a slot with it was picked (the media ring's
+    // track line shows the player, its level pill mutes).
+    void runMediaAction(const QString &verb);
+
     // Flick (thumb-slide) steering, driven by the daemon over D-Bus:
     //   beginFlick()            enter flick mode (no mouse pick; highlight by dir)
     //   setFlickVector(dx, dy)  highlight the segment at that slide direction
@@ -87,6 +108,9 @@ signals:
     void actionChosen(const QString &actionId);
     // Asks the window/app to hide & quit-or-idle.
     void dismissRequested();
+    // A media action picked in a media ring, run inside the overlay (main
+    // wires it to the MPRIS and volume controllers).
+    void mediaActionRequested(const QString &verb);
 
 private:
     void setHighlightedIndex(int idx);
@@ -100,6 +124,8 @@ private:
     // Drill into / return from a nested menu (no dismiss).
     void enterSubmenu(const QString &submenuId);
     void goBack();
+    // Leave flick mode: the thumb was released, so the pointer drives again.
+    void endFlick();
 
     DaemonHaptics *m_haptics; // not owned
     MenuItem m_center;
@@ -108,6 +134,7 @@ private:
     int m_highlightedIndex = -1;
     bool m_pointerEngaged = false;
     bool m_flickMode = false;       // steered by thumb-slide, not the pointer
+    bool m_mediaMode = false;       // the shown ring is a media ring
     QString m_currentMenuId;        // id of the menu currently shown
     QStringList m_menuStack;        // ancestor menu ids (empty at the root)
 };
