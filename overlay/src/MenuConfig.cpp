@@ -158,11 +158,21 @@ bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
             cmd.isEmpty() ? QStringLiteral("noop") : QStringLiteral("command"),
             splitCommand(cmd),
         };
-        // A "submenu" key turns this slot into a drill-down (wins over command).
+        // A "submenu" key turns this slot into a drill-down (wins over
+        // command), or, with "expand = true", into a group that fans out around
+        // the ring.
         if (!sub.isEmpty()) {
             item.actionType = QStringLiteral("submenu");
             item.submenuId = sub;
             item.argv = {};
+            const QString expand = value(p + QStringLiteral("expand"))
+                                       .toString()
+                                       .trimmed()
+                                       .toLower();
+            item.expand = expand == QLatin1String("true")
+                || expand == QLatin1String("1")
+                || expand == QLatin1String("yes")
+                || expand == QLatin1String("on");
         }
         item.mediaVerb = defaults::mediaVerb(item.argv);
         m_segments.push_back(item);

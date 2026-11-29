@@ -35,6 +35,14 @@ class RadialController : public QObject
     Q_PROPERTY(bool mediaMode READ mediaMode NOTIFY menuChanged)
     // The center's media action ("play-pause", ...), or "" when it has none.
     Q_PROPERTY(QString centerVerb READ centerVerb NOTIFY menuChanged)
+    // An open group: the index of its slot (-1 = none), and its ring's slots,
+    // fanned out around the ring beside it. childHighlightedIndex is the
+    // highlighted one of those (-1 = none).
+    Q_PROPERTY(int expandedIndex READ expandedIndex NOTIFY expansionChanged)
+    Q_PROPERTY(
+        QVariantList childSegments READ childSegments NOTIFY expansionChanged)
+    Q_PROPERTY(int childHighlightedIndex READ childHighlightedIndex NOTIFY
+            highlightChanged)
 
 public:
     explicit RadialController(DaemonHaptics *haptics, QObject *parent = nullptr);
@@ -46,10 +54,17 @@ public:
     QString centerLabel() const { return m_center.label; }
     QString centerIcon() const { return m_center.iconName; }
     int highlightedIndex() const { return m_highlightedIndex; }
-    bool centerHighlighted() const { return m_highlightedIndex < 0 && m_pointerEngaged; }
+    bool centerHighlighted() const
+    {
+        return m_highlightedIndex < 0 && m_childHighlighted < 0
+            && m_pointerEngaged;
+    }
     bool flickMode() const { return m_flickMode; }
     bool mediaMode() const { return m_mediaMode; }
     QString centerVerb() const { return m_center.mediaVerb; }
+    int expandedIndex() const { return m_expandedIndex; }
+    QVariantList childSegments() const { return m_childSegments; }
+    int childHighlightedIndex() const { return m_childHighlighted; }
 
     // Start a program detached, in its own systemd scope when the overlay runs
     // as a service (so it outlives an overlay restart). argv[0] is the program.
@@ -62,6 +77,12 @@ public slots:
 
     // Highlight nothing, not even the hub (the pointer is on the volume gauge).
     void clearHighlight();
+
+    // Highlight a slot of the open group's fan (index into childSegments).
+    void highlightChild(int index);
+
+    // Fold an open group's fan away (a click outside it, right-click).
+    void collapse();
 
     // Keyboard navigation (arrow keys / tab).
     void highlightNext();
@@ -103,6 +124,7 @@ signals:
     void menuChanged();
     void highlightChanged();
     void flickModeChanged();
+    void expansionChanged();
     // Emitted on commit with the chosen item id; main wires this to the D-Bus
     // Overlay.ActionChosen signal and to window dismissal.
     void actionChosen(const QString &actionId);
@@ -126,6 +148,10 @@ private:
     void goBack();
     // Leave flick mode: the thumb was released, so the pointer drives again.
     void endFlick();
+    // Open the group at main-ring index (or fold it if it is the open one).
+    void toggleExpansion(int index);
+    // Forget the open group without signalling (a new ring replaces it).
+    void clearExpansion();
 
     DaemonHaptics *m_haptics; // not owned
     MenuItem m_center;
@@ -135,6 +161,10 @@ private:
     bool m_pointerEngaged = false;
     bool m_flickMode = false;       // steered by thumb-slide, not the pointer
     bool m_mediaMode = false;       // the shown ring is a media ring
+    int m_expandedIndex = -1;       // the open group's slot (-1 = none)
+    QVector<MenuItem> m_children;   // its ring's slots, fanned out
+    QVariantList m_childSegments;   // QML mirror of m_children
+    int m_childHighlighted = -1;    // highlighted slot of the fan
     QString m_currentMenuId;        // id of the menu currently shown
     QStringList m_menuStack;        // ancestor menu ids (empty at the root)
 };

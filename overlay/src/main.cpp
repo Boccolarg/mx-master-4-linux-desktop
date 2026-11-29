@@ -31,8 +31,9 @@ using namespace mx4;
 namespace {
 
 // Square window around the ring. The ring itself is 460 px across; the
-// margin holds a media ring's track line and volume gauge.
-constexpr int kOverlaySize = 600;
+// margin holds an open group's fan (out to a radius of about 340) and a media
+// ring's track line and volume gauge.
+constexpr int kOverlaySize = 760;
 
 // Media-ring actions run inside the overlay: seek step and volume step.
 constexpr qlonglong kSeekStepUs = 10LL * 1000 * 1000;

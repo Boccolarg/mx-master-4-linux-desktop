@@ -28,6 +28,9 @@ struct MenuItem
     QStringList argv;       // launch argument vector (argv[0] = program)
     QString submenuId;      // for actionType=="submenu": the menu id to open
     QString mediaVerb = {}; // the mx4-media action of a command ("" if none)
+    // A submenu slot with "expand = true": a group. Its ring's slots fan out
+    // around this ring next to it, instead of replacing this ring.
+    bool expand = false;
 };
 
 /**
@@ -55,6 +58,8 @@ struct MenuItem
  *   6/submenu=apps-system        ; slot 6 opens [radial:apps-system]
  * A "submenu" key takes precedence over "command". The overlay shows a "Back"
  * hub at the center of any opened sub-ring, so no Back slot is needed.
+ * Adding "6/expand=true" makes slot 6 a group: the submenu's slots fan out
+ * around this ring beside slot 6, and this ring stays open.
  *
  * Media rings: "style = media" in a ring's section makes it a media ring (the
  * playing track, a volume gauge, media actions that keep the ring open). Like

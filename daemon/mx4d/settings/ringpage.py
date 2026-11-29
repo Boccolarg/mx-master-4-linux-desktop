@@ -234,6 +234,14 @@ class RingPage(Gtk.Box):
         line.pack_start(self.detail, True, True, 0)
         box.pack_start(line, False, False, 0)
         self._build_details()
+        # A slot that opens a ring can show it around this one instead: its
+        # slots fan out beside it and this ring stays open (a group).
+        self.expand_check = Gtk.CheckButton(
+            label="Show around this ring, next to the slot (a group)"
+        )
+        self.expand_check.set_no_show_all(True)
+        self.expand_check.connect("toggled", self._on_expand)
+        box.pack_start(self.expand_check, False, False, 0)
         self.hint = Gtk.Label(xalign=0, wrap=True)
         self.hint.get_style_context().add_class("mx4-dim")
         box.pack_start(self.hint, False, False, 0)
@@ -439,6 +447,8 @@ class RingPage(Gtk.Box):
 
     def _summary(self, slot: Slot) -> str:
         app = self.ctx.apps.for_command(slot.command) if slot.command else None
+        if slot.action == ACTION_SUBMENU and slot.expand:
+            return "Shows the " + self.ctx.ring_label(slot.submenu) + " around"
         if slot.action == ACTION_SUBMENU:
             return "Opens the " + self.ctx.ring_label(slot.submenu)
         return describe(slot, app.name if app else None)
@@ -600,10 +610,20 @@ class RingPage(Gtk.Box):
                 " used when the ring opens on its own (a hold, or an app's ring)."
             )
         self.hint.set_text(hint)
+        # Any slot (not the center) that opens a ring can be a group.
+        can_expand = self.sel > 0 and bool(slot.submenu.strip())
+        self.expand_check.set_visible(can_expand)
+        self.expand_check.set_active(can_expand and slot.expand)
         self.left_button.set_sensitive(self.sel > 1)
         self.right_button.set_sensitive(0 < self.sel < len(self.ring.slots))
         self.remove_button.set_sensitive(self.sel > 0)
         self._updating = False
+
+    def _on_expand(self, check) -> None:
+        if self._updating:
+            return
+        self._current().expand = check.get_active()
+        self._commit()
 
     def _on_label(self, entry) -> None:
         if self._updating:

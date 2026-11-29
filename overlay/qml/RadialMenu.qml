@@ -11,17 +11,21 @@ import QtQuick.Shapes
 // the VolumeController) around it: drag the gauge or turn the wheel to change
 // the volume, tilt or turn the thumb wheel to seek. Opened on its own, its hub
 // plays or pauses over the cover; as a sub-ring the hub goes back.
+//
+// A group slot (Radial.segments[i].group) fans its ring's slots out around
+// the ring beside it when picked (Radial.expandedIndex, Radial.childSegments);
+// the main ring stays open, and right-click or a click outside folds the fan.
 Rectangle {
     id: root
     color: "transparent"
     focus: true
 
-    // Geometry of the ring. The window leaves a margin around it for a media
-    // ring's track line and volume gauge.
+    // Geometry of the ring. The window leaves a margin around it for an open
+    // group's fan, and a media ring's track line and volume gauge.
     readonly property real cx: width / 2
     readonly property real cy: height / 2
     readonly property real innerRadius: 72
-    readonly property real outerRadius: Math.min(width, height) / 2 - 70
+    readonly property real outerRadius: 230
     // Dead-zone radius: pointer inside this targets the center hub.
     readonly property real deadZone: innerRadius
 
@@ -38,6 +42,17 @@ Rectangle {
     readonly property real gaugeSweep: 300
     readonly property bool showGauge: media && Volume.available
     readonly property real volumeFrac: Math.max(0, Math.min(1, Volume.percent / 100))
+
+    // An open group's fan: a band just outside the ring (outside the volume
+    // gauge in a media ring), one wedge per slot, centred on the group's slot.
+    // Angles here are clockwise from 12 o'clock.
+    readonly property bool fanOpen: Radial.expandedIndex >= 0 && fanCount > 0
+    readonly property int fanCount: Radial.childSegments.length
+    readonly property real fanInner: (media ? gaugeRadius + 14 : outerRadius) + 10
+    readonly property real fanOuter: fanInner + 100
+    readonly property real fanStep: fanCount > 0 ? Math.min(26, 360 / fanCount) : 0
+    readonly property real fanStart: Radial.expandedIndex * 360 / Math.max(1, rep.count)
+                                     - fanCount * fanStep / 2
 
     // Open animation driver (0 -> 1).
     property real openProgress: 0.0
@@ -130,9 +145,55 @@ Rectangle {
                                            : "media-playback-start")
                           : modelData.icon
                 highlighted: Radial.highlightedIndex === index
+                group: modelData.group === true
+                open: Radial.expandedIndex === index
                 fillAlpha: ringOpacity
                 contentOpacity: root.contentOpacity
                                 * (root.verbEnabled(modelData.verb) ? 1.0 : 0.4)
+            }
+        }
+
+        // --- an open group's fan ---------------------------------------------
+        Item {
+            id: fan
+            anchors.fill: parent
+            visible: root.fanOpen
+            // Grows out of the ring when a group opens.
+            property real progress: 0
+            NumberAnimation {
+                id: fanIn
+                target: fan; property: "progress"
+                from: 0; to: 1; duration: 170
+                easing.type: Easing.OutCubic
+            }
+            Connections {
+                target: Radial
+                function onExpansionChanged() {
+                    if (Radial.expandedIndex >= 0)
+                        fanIn.restart();
+                }
+            }
+
+            Repeater {
+                model: Radial.childSegments
+                delegate: Segment {
+                    required property int index
+                    required property var modelData
+
+                    centerX: root.cx
+                    centerY: root.cy
+                    innerRadius: root.fanInner - (1 - fan.progress) * 30
+                    outerRadius: root.fanOuter - (1 - fan.progress) * 90
+                    property real gap: 3
+                    startAngle: root.fanStart + index * root.fanStep - 90 + gap / 2
+                    sweep: root.fanStep - gap
+                    label: modelData.label
+                    iconName: modelData.icon
+                    highlighted: Radial.childHighlightedIndex === index
+                    fillAlpha: Math.max(ringOpacity, 0.9)
+                    contentOpacity: root.contentOpacity
+                    opacity: fan.progress
+                }
             }
         }
 
@@ -425,9 +486,23 @@ Rectangle {
             return Math.round(rel / root.gaugeSweep * 100);
         }
 
+        // The slot of an open group's fan under a point, or -1.
+        function fanIndex(p) {
+            if (!root.fanOpen || p.radius < root.fanInner - 6
+                || p.radius > root.fanOuter + 24)
+                return -1;
+            const rel = ((p.deg - root.fanStart) % 360 + 360) % 360;
+            if (rel >= root.fanCount * root.fanStep)
+                return -1;
+            return Math.min(root.fanCount - 1, Math.floor(rel / root.fanStep));
+        }
+
         function feed(px, py) {
             const p = polar(px, py);
-            if (onGauge(p))
+            const child = fanIndex(p);
+            if (child >= 0)
+                Radial.highlightChild(child);
+            else if (onGauge(p))
                 Radial.clearHighlight(); // a click here sets the volume
             else
                 Radial.highlightFromAngle(p.deg, p.radius, root.deadZone);
@@ -459,10 +534,18 @@ Rectangle {
                 Radial.back();
                 return;
             }
-            // A click outside the ring cancels; otherwise commit the highlight.
+            // A click on an open group's fan picks from it. A click outside
+            // the ring folds an open fan first, and otherwise cancels; any
+            // other click commits the highlight.
             const p = polar(mouse.x, mouse.y);
-            if (p.radius > (root.media ? root.gaugeRadius : root.outerRadius) + 20) {
-                Radial.cancel();
+            if (fanIndex(p) >= 0) {
+                Radial.highlightChild(fanIndex(p));
+                Radial.commit();
+            } else if (p.radius > (root.media ? root.gaugeRadius : root.outerRadius) + 20) {
+                if (root.fanOpen)
+                    Radial.collapse();
+                else
+                    Radial.cancel();
             } else {
                 Radial.commit();
             }
