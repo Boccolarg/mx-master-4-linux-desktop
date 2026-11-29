@@ -23,6 +23,7 @@ thread, so neither side can ever stall the other.
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import signal
 import threading
@@ -38,6 +39,7 @@ from .overlay import OverlayController
 from .sources import (
     KIND_FOCUS,
     KIND_NOTIFICATION,
+    KIND_SOUND,
     Event,
     Source,
 )
@@ -45,6 +47,15 @@ from .sources.focus import FocusSource
 from .sources.notifications import NotificationsSource
 from .sources.sounds import SoundsSource
 from .trigger import TriggerWatcher
+
+# Ambient event sources, by kind; started only while enabled in the config.
+_SOURCE_TYPES = {
+    KIND_NOTIFICATION: NotificationsSource,
+    KIND_FOCUS: FocusSource,
+    KIND_SOUND: SoundsSource,
+}
+# How often (s) the daemon checks whether the config file changed.
+CONFIG_POLL_SECONDS = 1
 
 logger = logging.getLogger(__name__)
 
@@ -93,9 +104,13 @@ class Mx4Daemon:
     ) -> None:
         self.config = config or load_config()
         self.enable_trigger = enable_trigger
+        # The settings window saves as you change things; the daemon notices
+        # the file changing and applies it (see reload_config).
+        self.config_path = config_path or config_mod.CONFIG_PATH
+        self._config_stamp: Optional[tuple[int, int]] = None
         # Per-app rings: the focused window's class picks its own ring from
         # [app_rings], re-read on every trigger (see ring_for_trigger).
-        self.app_rings = AppRings(config_path or config_mod.CONFIG_PATH)
+        self.app_rings = AppRings(self.config_path)
         self.active_app = ActiveApp()
         self.device: Optional[MX4Device] = None
         self.haptics: Optional[HapticEngine] = None
@@ -158,21 +173,25 @@ class Mx4Daemon:
             # Capture (divert) so we can distinguish a tap from a press-and-hold
             # and summon the ring. With divert_panel = false we only listen, for
             # a panel that some other tool diverts.
-            self.trigger = TriggerWatcher(
-                self.device.transport,
-                self.device.reprog_index,
-                divert=divert,
-                listen=not divert,
-                hold_threshold=self.config.trigger_hold_threshold,
-                on_press=self._on_trigger_press,
-                on_tap=self._on_trigger_tap,
-                on_hold=self._on_trigger_hold,
-                on_release=self._on_trigger_release,
-                on_raw_xy=self._on_trigger_raw_xy,
-            )
+            self.trigger = self._make_trigger(divert)
 
         # Build ambient sources gated by their per-source enable.
         self._build_sources()
+
+    def _make_trigger(self, divert: bool) -> TriggerWatcher:
+        assert self.device is not None
+        return TriggerWatcher(
+            self.device.transport,
+            self.device.reprog_index,
+            divert=divert,
+            listen=not divert,
+            hold_threshold=self.config.trigger_hold_threshold,
+            on_press=self._on_trigger_press,
+            on_tap=self._on_trigger_tap,
+            on_hold=self._on_trigger_hold,
+            on_release=self._on_trigger_release,
+            on_raw_xy=self._on_trigger_raw_xy,
+        )
 
     def _resolve_divert(self) -> bool:
         """Whether the daemon itself captures (diverts) the Actions Ring panel.
@@ -194,20 +213,102 @@ class Mx4Daemon:
         return True
 
     def _build_sources(self) -> None:
-        candidates: list[Source] = [
-            NotificationsSource(),
-            FocusSource(),
-            SoundsSource(),
-        ]
-        for src in candidates:
-            cfg = self.config.sources.get(src.kind)
+        for kind, source_type in _SOURCE_TYPES.items():
+            cfg = self.config.sources.get(kind)
             if cfg is None or not cfg.enabled:
-                logger.info("source %s disabled by config", src.kind)
+                logger.info("source %s disabled by config", kind)
                 continue
+            src = source_type()
             if not src.available():
-                logger.info("source %s unavailable on this system; skipping", src.kind)
+                logger.info("source %s unavailable on this system; skipping", kind)
                 continue
             self.sources.append(src)
+
+    # -- live config reload ------------------------------------------------
+    def _config_file_stamp(self) -> Optional[tuple[int, int]]:
+        try:
+            st = os.stat(self.config_path)
+        except OSError:
+            return None
+        return (st.st_mtime_ns, st.st_size)
+
+    def _poll_config(self) -> bool:
+        """GLib timer: reload when the config file changed on disk."""
+        stamp = self._config_file_stamp()
+        if stamp is not None and stamp != self._config_stamp:
+            self.reload_config()
+        return True  # keep polling
+
+    def reload_config(self) -> bool:
+        """Re-read the config file and apply it to the running daemon.
+
+        Most settings are read where they are used, so swapping ``self.config``
+        applies them. The rest are pushed here: the debounce, the hold time,
+        whether the panel is captured, which ambient sources run, and the
+        overlay's command and default ring. A file that does not parse keeps
+        the running config. Runs on the GLib mainloop.
+        """
+        self._config_stamp = self._config_file_stamp()
+        try:
+            new = load_config(self.config_path, write_defaults=False, strict=True)
+        except Exception as exc:  # noqa: BLE001 - keep running on a bad file
+            logger.warning("config not reloaded (%s); keeping the current one", exc)
+            return False
+        self.config = new
+        if self.haptics is not None:
+            self.haptics.min_interval = new.debounce_interval
+        if self._overlay is not None:
+            self._overlay.update_config(
+                overlay_command=new.overlay_command,
+                default_menu=new.radial_default_menu,
+            )
+        self._apply_trigger_config()
+        self._apply_sources_config()
+        logger.info("config reloaded from %s", self.config_path)
+        return True
+
+    def _apply_trigger_config(self) -> None:
+        if self.trigger is None or self.device is None:
+            return
+        self.trigger.hold_threshold = self.config.trigger_hold_threshold
+        divert = self.config.divert_panel != DIVERT_FALSE
+        if divert == self.trigger.divert:
+            return
+        # Capture switched on or off: restore the old watcher (it releases a
+        # panel it captured) and start one with the new mode.
+        self.trigger.stop()
+        self._resolve_divert()  # logs the new mode
+        self.trigger = self._make_trigger(divert)
+        self.trigger.start()
+
+    def _apply_sources_config(self) -> None:
+        def enabled(kind: str) -> bool:
+            cfg = self.config.sources.get(kind)
+            return cfg is not None and cfg.enabled
+
+        for src in list(self.sources):
+            if not enabled(src.kind):
+                try:
+                    src.stop()
+                except Exception:  # noqa: BLE001
+                    logger.exception("source %s failed to stop", src.kind)
+                self.sources.remove(src)
+                logger.info("source %s stopped (disabled in config)", src.kind)
+        running = {src.kind for src in self.sources}
+        for kind, source_type in _SOURCE_TYPES.items():
+            if kind in running or not enabled(kind):
+                continue
+            src = source_type()
+            if not src.available():
+                logger.info("source %s unavailable on this system; skipping", kind)
+                continue
+            try:
+                src.start(self.on_event)
+            except Exception:  # noqa: BLE001 - a source must never kill the daemon
+                logger.exception("source %s failed to start", kind)
+                continue
+            self.sources.append(src)
+            logger.info("source %s started (enabled in config)", kind)
 
     # -- event mapping ---------------------------------------------------
     def on_event(self, event: Event) -> None:
@@ -661,6 +762,9 @@ class Mx4Daemon:
             return True  # keep polling
 
         GLib.timeout_add_seconds(2, _watchdog)
+        # Apply config edits (the settings window saves as you change things).
+        self._config_stamp = self._config_file_stamp()
+        GLib.timeout_add_seconds(CONFIG_POLL_SECONDS, self._poll_config)
 
         logger.info(
             "mx4 daemon running (device=%s)", self.device.name if self.device else "?"
@@ -876,6 +980,15 @@ def _make_dbus_service_class():
             except Exception:  # noqa: BLE001 - never let a bad event kill the bus
                 logger.debug("FocusChanged dispatch failed", exc_info=True)
                 return False
+
+        @dbus.service.method(DBUS_INTERFACE, in_signature="", out_signature="b")
+        def ReloadConfig(self):  # noqa: N802 - D-Bus method name
+            """Re-read the config file now (the settings window calls this).
+
+            The daemon also notices a changed file by itself within a second.
+            Returns whether the new file was applied.
+            """
+            return bool(self._daemon.reload_config())
 
         @dbus.service.method(DBUS_INTERFACE, in_signature="s", out_signature="b")
         def ShowMenu(self, menu_id):  # noqa: N802 - D-Bus method name
