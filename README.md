@@ -165,8 +165,9 @@ count = 3
 3/submenu = power
 ```
 
-A group slot has a short arc along its outer edge; a fan holds one level, so a group
-inside it opens its ring instead.
+A group slot has a short arc along its outer edge, and a slot that opens another ring has
+a small chevron pointing outward there; a fan holds one level, so a group inside it opens
+its ring instead.
 
 Until you set up your own ring, the built-in one offers Applications, Workspaces, Media,
 Screenshot, Window, Power, Terminal and a free slot. Its actions use your desktop's own
