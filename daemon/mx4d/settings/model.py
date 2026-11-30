@@ -475,6 +475,16 @@ class SettingsDoc:
                 ids.append(ring_id)
         return ids
 
+    def submenu_targets(self, from_ring: str) -> list[str]:
+        """The rings a Submenu slot on ``from_ring`` can open, in ``ring_ids``
+        order. The built-in rings are left out: the editor shows a slot that
+        opens one as Built-in, so offering them under Submenu would flip it."""
+        return [
+            ring_id
+            for ring_id in self.ring_ids()
+            if ring_id != from_ring and ring_id not in BUILTIN_RINGS
+        ]
+
     def has_section(self, ring_id: str) -> bool:
         """Whether the file has this ring (``media`` may be the built-in one)."""
         return self.parser.has_section(section_for(ring_id))

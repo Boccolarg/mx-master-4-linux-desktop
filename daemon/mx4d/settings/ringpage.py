@@ -52,9 +52,11 @@ HINTS = {
     "special.",
     ACTION_SUBMENU: "Opens another ring; its center goes back.",
 }
-NEW_RING = "\x00new"
+# Combo ids for the extra rows. GTK cuts an id at a NUL byte, so these must
+# not start with one; angle brackets never appear in a ring id or an action.
+NEW_RING = "<new-ring>"
 # A built-in group's "every action" choice: opens the group's ring.
-ALL_ACTIONS = "\x00ring"
+ALL_ACTIONS = "<whole-ring>"
 
 
 class RingPage(Gtk.Box):
@@ -621,9 +623,8 @@ class RingPage(Gtk.Box):
         if self.command_entry.get_text() != slot.command:
             self.command_entry.set_text(slot.command if kind == ACTION_COMMAND else "")
         self.submenu_combo.remove_all()
-        for ring_id in self.ctx.doc.ring_ids():
-            if ring_id != self.ring_id:
-                self.submenu_combo.append(ring_id, self.ctx.ring_label(ring_id))
+        for ring_id in self.ctx.doc.submenu_targets(self.ring_id):
+            self.submenu_combo.append(ring_id, self.ctx.ring_label(ring_id))
         self.submenu_combo.append(NEW_RING, "New ring…")
         if slot.submenu:
             self.submenu_combo.set_active_id(slot.submenu)
@@ -689,7 +690,8 @@ class RingPage(Gtk.Box):
         elif kind == ACTION_COMMAND:
             slot.command = ""
         elif kind == ACTION_SUBMENU:
-            others = [r for r in self.ctx.doc.ring_ids() if r != self.ring_id]
+            # Never a built-in ring: the slot would show as Built-in at once.
+            others = self.ctx.doc.submenu_targets(self.ring_id)
             slot.submenu = others[0] if others else self._new_ring(slot.label or "More")
             slot.command = ""
         if not ok:
