@@ -13,7 +13,8 @@ from .context import Context
 from .model import DEFAULT_RING, Ring, Slot, describe, shortcut_label, shortcut_of
 from .widgets import card, icon_image, page_header
 
-NEW_RING = "\x00new"
+# The ring combo's "New ring…" row (no NUL: GTK cuts combo ids there).
+NEW_RING = "<new-ring>"
 
 
 @dataclass

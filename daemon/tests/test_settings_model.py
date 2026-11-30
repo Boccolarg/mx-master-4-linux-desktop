@@ -170,6 +170,31 @@ def test_rings_load(tmp_path):
     assert ring_name(MEDIA_RING) == "Media controls"
 
 
+def test_submenu_targets_leave_out_built_in_rings(tmp_path):
+    # Picking a built-in ring for a Submenu slot would show it as Built-in, so
+    # the Submenu button could never stay pressed.
+    doc, _ = _doc(tmp_path)
+    assert doc.submenu_targets(DEFAULT_RING) == ["vscode"]
+    assert doc.submenu_targets("vscode") == [DEFAULT_RING]
+    # A saved built-in ring is still listed under Built-in, not Submenu.
+    doc, _ = _doc(tmp_path, CONFIG + "\n[radial:media]\ncount = 0\n")
+    assert doc.submenu_targets(DEFAULT_RING) == ["vscode"]
+    assert doc.submenu_targets(MEDIA_RING) == [DEFAULT_RING, "vscode"]
+
+
+def test_settings_strings_have_no_nul():
+    # GTK cuts a combo row's id at a NUL byte: a "\x00new" id came back as ""
+    # and "New ring…" did nothing. (The GTK modules can't be imported in CI.)
+    import ast
+    import pathlib
+
+    package = pathlib.Path(__file__).parent.parent / "mx4d" / "settings"
+    for path in sorted(package.glob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                assert "\x00" not in node.value, f"{path.name}:{node.lineno}"
+
+
 def test_media_ring_is_built_in_until_saved(tmp_path):
     doc, path = _doc(tmp_path)
     assert doc.has_ring(MEDIA_RING) and not doc.has_section(MEDIA_RING)
