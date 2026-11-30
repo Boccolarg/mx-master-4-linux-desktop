@@ -15,9 +15,11 @@ Item {
     property real sweep: 60        // degrees
     property bool highlighted: false
     // A group slot (opens a fan around the ring) and whether its fan is open:
-    // a short arc along its outer edge says so.
+    // a short arc along its outer edge says so. A slot that opens another
+    // ring has a small chevron pointing outward there instead.
     property bool group: false
     property bool open: false
+    property bool submenu: false
     property string label: ""
     property string iconName: ""
     // Fill alpha of the wedge ([radial] opacity; 1.0 = solid) and the opacity
@@ -35,7 +37,9 @@ Item {
     // Mid-angle of this wedge, used to place the icon/label.
     readonly property real midDeg: startAngle + sweep / 2
     readonly property real midRad: midDeg * Math.PI / 180.0
-    readonly property real labelRadius: (innerRadius + outerRadius) / 2
+    // How far toward the hub the icon and label sit from the wedge's middle.
+    property real contentInset: 0
+    readonly property real labelRadius: (innerRadius + outerRadius) / 2 - contentInset
     readonly property real iconSize: 40 * s
     // The widest the label can be and stay inside the wedge: the wedge's
     // chord where the text sits (between the icon and the hub, where the
@@ -59,8 +63,10 @@ Item {
                             : seg.baseColor
         property color edge: Qt.rgba(1, 1, 1, seg.highlighted ? 0.85 : 0.18 * seg.fillAlpha)
         property real edgeWidth: seg.highlighted ? 2.5 : 1.0
-        // The group marker: dim when closed, bright when its fan is open.
-        property real marker: !seg.group ? 0 : (seg.open || seg.highlighted ? 1 : 0.45)
+        // The group arc or the sub-ring chevron: dim at rest, bright when the
+        // slot is highlighted (or its fan is open).
+        property real marker: !(seg.group || seg.submenu)
+                              ? 0 : (seg.open || seg.highlighted ? 1 : 0.6)
         onMarkerChanged: requestPaint()
         Behavior on fill { ColorAnimation { duration: 120 } }
         Behavior on edgeWidth { NumberAnimation { duration: 120 } }
@@ -104,14 +110,28 @@ Item {
             ctx.strokeStyle = css(edge);
             ctx.stroke();
             if (marker > 0) {
-                // A short arc along the outer edge, centred on the wedge.
                 const mid = (a0 + a1) / 2;
-                const half = (a1 - a0) * 0.18;
                 ctx.beginPath();
-                ctx.arc(seg.centerX, seg.centerY, seg.outerRadius - 6 * seg.s,
-                        mid - half, mid + half, false);
+                if (seg.group) {
+                    // A short arc along the outer edge, centred on the wedge.
+                    const half = (a1 - a0) * 0.18;
+                    ctx.arc(seg.centerX, seg.centerY, seg.outerRadius - 6 * seg.s,
+                            mid - half, mid + half, false);
+                } else {
+                    // A chevron by the outer edge, pointing out: "goes deeper".
+                    const tip = seg.outerRadius - 7 * seg.s;
+                    const base = seg.outerRadius - 18 * seg.s;
+                    const spread = 10 * seg.s / base;
+                    ctx.moveTo(seg.centerX + base * Math.cos(mid - spread),
+                               seg.centerY + base * Math.sin(mid - spread));
+                    ctx.lineTo(seg.centerX + tip * Math.cos(mid),
+                               seg.centerY + tip * Math.sin(mid));
+                    ctx.lineTo(seg.centerX + base * Math.cos(mid + spread),
+                               seg.centerY + base * Math.sin(mid + spread));
+                }
                 ctx.lineWidth = 3 * seg.s;
                 ctx.lineCap = "round";
+                ctx.lineJoin = "round";
                 ctx.strokeStyle = seg.highlighted
                     ? "rgba(255,255,255," + marker + ")"
                     : "rgba(137,180,250," + marker + ")";

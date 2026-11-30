@@ -52,7 +52,7 @@ Rectangle {
     readonly property bool fanOpen: Radial.expandedIndex >= 0 && fanCount > 0
     readonly property int fanCount: Radial.childSegments.length
     readonly property real fanInner: (media ? gaugeRadius + 14 * s : outerRadius) + 10 * s
-    readonly property real fanOuter: fanInner + 100 * s
+    readonly property real fanOuter: fanInner + 116 * s
     readonly property real fanStep: fanCount > 0 ? Math.min(26, 360 / fanCount) : 0
     readonly property real fanStart: Radial.expandedIndex * 360 / Math.max(1, rep.count)
                                      - fanCount * fanStep / 2
@@ -150,6 +150,7 @@ Rectangle {
                 highlighted: Radial.highlightedIndex === index
                 s: root.s
                 group: modelData.group === true
+                submenu: modelData.submenu === true
                 open: Radial.expandedIndex === index
                 fillAlpha: ringOpacity
                 contentOpacity: root.contentOpacity
@@ -186,6 +187,9 @@ Rectangle {
 
                     centerX: root.cx
                     centerY: root.cy
+                    // Icon and label a little inward, clear of the sub-ring
+                    // chevron by the outer edge of these shallower wedges.
+                    contentInset: 8 * root.s
                     innerRadius: root.fanInner - (1 - fan.progress) * 30 * root.s
                     outerRadius: root.fanOuter - (1 - fan.progress) * 90 * root.s
                     s: root.s
@@ -194,6 +198,7 @@ Rectangle {
                     sweep: root.fanStep - gap
                     label: modelData.label
                     iconName: modelData.icon
+                    submenu: modelData.submenu === true
                     highlighted: Radial.childHighlightedIndex === index
                     fillAlpha: Math.max(ringOpacity, 0.9)
                     contentOpacity: root.contentOpacity
