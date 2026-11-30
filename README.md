@@ -124,6 +124,8 @@ flick_start = 260        ; slide distance that distinguishes a flick from a tap
 [radial]
 center/command = gnome-system-monitor   ; auto-detected: your desktop's own monitor
 default_menu = default
+size = medium                ; small / medium / large / extra-large, or a percentage:
+                             ; the ring's share of the height of the screen it opens on
 opacity = 82                 ; ring fill opacity, 20-100 (100 = solid)
 icons_follow_opacity = true  ; false keeps icons/labels fully opaque
 backdrop = true              ; dim square behind the ring

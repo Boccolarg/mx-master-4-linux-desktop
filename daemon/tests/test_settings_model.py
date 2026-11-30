@@ -26,6 +26,7 @@ from mx4d.settings.model import (
     MEDIA_RING,
     POWER_ACTIONS,
     POWER_RING,
+    RING_SIZES,
     SCREENSHOT_ACTIONS,
     SCREENSHOT_GROUP,
     SCREENSHOT_RING,
@@ -43,6 +44,7 @@ from mx4d.settings.model import (
     media_command,
     media_of,
     ring_name,
+    ring_size_of,
     shortcut_command,
     shortcut_label,
     shortcut_of,
@@ -285,6 +287,14 @@ def test_workspace_ring_matches_the_overlay():
     assert ring.slots[5].icon == "user-desktop"
     assert workspace_ring().slots[5].icon == "computer-symbolic"
     assert classify("mx4-workspace move-left") == ACTION_BUILTIN
+
+
+def test_ring_sizes():
+    assert ring_size_of("") == "medium" and ring_size_of("auto") == "medium"
+    assert ring_size_of(" Large ") == "large"
+    assert ring_size_of("xlarge") == "extra-large"
+    assert ring_size_of("28") == "custom"
+    assert list(RING_SIZES) == ["small", "medium", "large", "extra-large"]
 
 
 def test_group_slots_round_trip(tmp_path):

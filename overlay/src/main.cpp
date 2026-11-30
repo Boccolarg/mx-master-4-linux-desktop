@@ -1,4 +1,5 @@
 #include <QCommandLineParser>
+#include <QCursor>
 #include <QDBusConnection>
 #include <QGuiApplication>
 #include <QIcon>
@@ -11,8 +12,8 @@
 #include <QQuickView>
 #include <QQuickWindow>
 #include <QScreen>
-#include <QTimer>
 #include <QtGlobal>
+#include <QTimer>
 
 #include "DaemonHaptics.h"
 #include "IconTint.h"
@@ -22,6 +23,7 @@
 #include "PlatformWindow.h"
 #include "RadialController.h"
 #include "RawIni.h"
+#include "RingSize.h"
 #include "VolumeController.h"
 
 Q_LOGGING_CATEGORY(lcMain, "mx4.main", QtInfoMsg)
@@ -30,10 +32,10 @@ using namespace mx4;
 
 namespace {
 
-// Square window around the ring. The ring itself is 460 px across; the
-// margin holds an open group's fan (out to a radius of about 340) and a media
-// ring's track line and volume gauge.
-constexpr int kOverlaySize = 760;
+// The ring is drawn at a scale that makes it a share of the height of the
+// screen it opens on ([radial] size, common/RingSize.h); at a scale of 1.0 it
+// is 460 px across in a 760 px window, whose margin holds an open group's fan
+// and a media ring's track line and volume gauge.
 
 // Media-ring actions run inside the overlay: seek step and volume step.
 constexpr qlonglong kSeekStepUs = 10LL * 1000 * 1000;
@@ -75,6 +77,22 @@ private:
     QColor m_tint;
 };
 
+// The screen the ring opens on: the one under the pointer.
+QScreen *screenForShow()
+{
+    QScreen *screen = QGuiApplication::screenAt(QCursor::pos());
+    return screen ? screen : QGuiApplication::primaryScreen();
+}
+
+// The drawing scale for that screen, from [radial] size.
+double ringScaleFor(QScreen *screen)
+{
+    const RawIni ini = RawIni::load(MenuConfig::configPath());
+    const double share
+        = ringsize::share(ini.value(QStringLiteral("radial/size")).toString());
+    return ringsize::scale(share, screen ? screen->geometry().height() : 0);
+}
+
 // Overlay look, from [radial] in config.ini:
 //   opacity              = 20..100     fill opacity of the ring in percent
 //                                      (100 = solid; floor keeps it visible;
@@ -85,6 +103,8 @@ private:
 //   backdrop             = true|false  dim square behind the ring
 //   icon_color           = #rrggbb     paint flat (single-colour) icons in it;
 //                                      empty = as the icon theme draws them
+//   size                 = small|medium|large|extra-large, or a percentage:
+//                                      the ring's share of the screen height
 // Read on every show so edits apply without restarting the overlay.
 constexpr int kMinRingOpacityPct = 20;
 constexpr int kDefaultRingOpacityPct = 82;
@@ -129,14 +149,15 @@ void applyAppearance(QQuickView *view)
 // Build (or rebuild) the QQuickView for a fresh menu show. Returns a raw
 // pointer owned by the QObject tree (parented to app).
 QQuickView *makeView(QGuiApplication &app, RadialController *controller,
-    PlatformWindow *platform, MprisController *mpris, VolumeController *volume)
+    PlatformWindow *platform, MprisController *mpris, VolumeController *volume,
+    double scale, const QSize &size)
 {
     // QQuickView's parent must be a QWindow; we manage its lifetime explicitly
     // via deleteLater() on hide, so it takes no parent here (no leak).
     Q_UNUSED(app);
     auto *view = new QQuickView();
     view->setResizeMode(QQuickView::SizeRootObjectToView);
-    view->resize(kOverlaySize, kOverlaySize);
+    view->resize(size);
 
     // Engine takes ownership of the provider.
     view->engine()->addImageProvider(
@@ -147,11 +168,12 @@ QQuickView *makeView(QGuiApplication &app, RadialController *controller,
     // The playing track and the volume, drawn while a media ring is shown.
     view->rootContext()->setContextProperty(QStringLiteral("Media"), mpris);
     view->rootContext()->setContextProperty(QStringLiteral("Volume"), volume);
+    view->rootContext()->setContextProperty(QStringLiteral("ringScale"), scale);
     applyAppearance(view);
 
     // Backend-appropriate frameless/translucent/top-most setup BEFORE loading
     // the QML so the surface role is set before first map.
-    platform->configure(view, QSize(kOverlaySize, kOverlaySize));
+    platform->configure(view, size);
 
     view->setSource(QUrl(QStringLiteral("qrc:/qml/RadialMenu.qml")));
     if (view->status() == QQuickView::Error) {
@@ -268,12 +290,16 @@ int main(int argc, char *argv[])
         // menu id selects the [radial:<id>] section (falls back to [radial]).
         MenuConfig fresh(menuId.isEmpty() ? QStringLiteral("default") : menuId);
         controller->setMenu(fresh);
-        view = makeView(app, controller, platform, mpris, volume);
+        // Sized for the screen under the pointer, where it opens.
+        const double scale = ringScaleFor(screenForShow());
+        const int side = qRound(ringsize::kDesignWindow * scale);
+        const QSize size(side, side);
+        view = makeView(app, controller, platform, mpris, volume, scale, size);
         // Position (and bind to the cursor's screen) BEFORE show: an X11 WM maps
         // a Qt::Tool window at its own default first, and a post-map move is
         // unreliable / can leave the ring on the primary monitor. Placing it
         // pre-map lands it on the monitor the pointer is on.
-        platform->positionForShow(view, QSize(kOverlaySize, kOverlaySize));
+        platform->positionForShow(view, size);
         view->show();
         view->requestActivate();
     };

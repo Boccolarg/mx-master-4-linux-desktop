@@ -72,3 +72,8 @@ jobs:
           g++ -std=c++17 -fPIC -Wall -Wextra common/tests/test_icon_tint.cpp \
             -I common $(pkg-config --cflags --libs Qt6Gui) -o build/test_icon_tint
           build/test_icon_tint
+      - name: Ring size follows the screen
+        run: |
+          g++ -std=c++17 -fPIC -Wall -Wextra common/tests/test_ring_size.cpp \
+            -I common $(pkg-config --cflags --libs Qt6Core) -o build/test_ring_size
+          build/test_ring_size
