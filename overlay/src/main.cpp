@@ -34,7 +34,7 @@ namespace {
 
 // The ring is drawn at a scale that makes it a share of the height of the
 // screen it opens on ([radial] size, common/RingSize.h); at a scale of 1.0 it
-// is 460 px across in a 760 px window, whose margin holds an open group's fan
+// is 460 px across in an 800 px window, whose margin holds an open group's fan
 // and a media ring's track line and volume gauge.
 
 // Media-ring actions run inside the overlay: seek step and volume step.

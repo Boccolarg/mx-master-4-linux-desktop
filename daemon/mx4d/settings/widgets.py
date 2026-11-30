@@ -6,6 +6,7 @@ import math
 import os
 from typing import Optional
 
+import cairo
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -241,6 +242,8 @@ class RingPreview(Gtk.DrawingArea):
             cr.set_line_width(1.5)
             cr.stroke()
             mid = math.radians(k * span - 90)
+            if slot.submenu.strip():
+                self._draw_marker(cr, cx, cy, outer, mid, a1 - a0, slot.expand, on)
             rr = (outer + inner) / 2
             self._draw_item(
                 cr,
@@ -280,6 +283,31 @@ class RingPreview(Gtk.DrawingArea):
             0.3 * size,
         )
         return False
+
+    def _draw_marker(self, cr, cx, cy, outer, mid, sweep, group, on) -> None:
+        """The overlay's marks by a slot's outer edge: an arc for a group
+        (fans out around the ring), a chevron for a slot opening a ring."""
+        accent = accent_rgba(self, self.accent)
+        cr.new_path()
+        if group:
+            half = sweep * 0.18
+            cr.arc(cx, cy, outer - 5, mid - half, mid + half)
+            cr.set_line_width(2.5)
+        else:
+            tip, base = outer - 5, outer - 11
+            spread = 5.0 / base
+            cr.move_to(
+                cx + base * math.cos(mid - spread), cy + base * math.sin(mid - spread)
+            )
+            cr.line_to(cx + tip * math.cos(mid), cy + tip * math.sin(mid))
+            cr.line_to(
+                cx + base * math.cos(mid + spread), cy + base * math.sin(mid + spread)
+            )
+            cr.set_line_width(2)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        cr.set_source_rgba(accent.red, accent.green, accent.blue, 1.0 if on else 0.6)
+        cr.stroke()
 
     def _draw_item(self, cr, icon, label, x, y, size, scale, fg, max_w) -> None:
         icon_px = max(16, int(size * 0.07))

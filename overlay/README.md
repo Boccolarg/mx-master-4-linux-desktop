@@ -159,8 +159,8 @@ focus to return to the window the ring was opened over.
 **Size.** `[radial] size` (`small`, `medium`, `large`, `extra-large` or a
 percentage, `common/RingSize.h`) is the ring's share of the height of the screen
 under the pointer, in Qt's logical pixels, so it looks the same on any screen and
-desktop scaling. `main.cpp` turns it into `ringScale` (1.0 = the 460 px ring in a
-760 px window) and the QML draws everything at that scale. A label is as wide as
+desktop scaling. `main.cpp` turns it into `ringScale` (1.0 = the 460 px ring in an
+800 px window) and the QML draws everything at that scale. A label is as wide as
 its wedge is where the text sits, and wraps onto a second line before it elides.
 
 **Groups.** A submenu slot with `expand=true` is a group: committing it calls
@@ -168,7 +168,7 @@ its wedge is where the text sits, and wraps onto a second line before it elides.
 `childSegments` (`expandedIndex` is the group's slot). The QML fans them out on
 a band just outside the ring (outside the volume gauge in a media ring),
 `Math.min(26, 360 / n)` degrees each, centred on the group's slot; the window is
-760 px so the band fits. The pointer highlights the fan through
+800 px (at a size of 1.0) so the band fits. The pointer highlights the fan through
 `highlightChild`, the main ring keeps working, and `collapse` (right-click, a
 click outside) folds it. A fan holds one level: its groups open as rings.
 

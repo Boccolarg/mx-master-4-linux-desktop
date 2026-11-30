@@ -18,8 +18,9 @@ namespace mx4::ringsize {
 
 // The ring's design size: 460 px across at a scale of 1.0.
 inline constexpr double kDesignDiameter = 460.0;
-// The window around it at a scale of 1.0 (room for a group's fan).
-inline constexpr double kDesignWindow = 760.0;
+// The window around it at a scale of 1.0 (room for a group's fan, which
+// reaches about 390 px from the centre in a media ring).
+inline constexpr double kDesignWindow = 800.0;
 
 inline constexpr double kDefaultShare = 0.30;
 

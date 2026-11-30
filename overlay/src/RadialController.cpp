@@ -90,6 +90,9 @@ void RadialController::applyMenu(const MenuConfig &config, bool asSubmenu)
         m.insert(QStringLiteral("icon"), item.iconName);
         m.insert(QStringLiteral("verb"), item.mediaVerb);
         m.insert(QStringLiteral("group"), item.expand);
+        // A slot that opens another ring (drills in), not a group.
+        m.insert(QStringLiteral("submenu"),
+            item.actionType == QLatin1String("submenu") && !item.expand);
         m_segments.push_back(m);
     }
 
@@ -130,6 +133,8 @@ void RadialController::toggleExpansion(int index)
         m.insert(QStringLiteral("label"), child.label);
         m.insert(QStringLiteral("icon"), child.iconName);
         m.insert(QStringLiteral("verb"), child.mediaVerb);
+        m.insert(QStringLiteral("submenu"),
+            child.actionType == QLatin1String("submenu"));
         m_childSegments.push_back(m);
     }
     qCInfo(lcRadial) << "open group" << group.id << "->" << group.submenuId
