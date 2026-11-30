@@ -15,6 +15,10 @@
 #include <QtGlobal>
 #include <QTimer>
 
+#ifdef Q_OS_LINUX
+#include <sys/prctl.h>
+#endif
+
 #include "DaemonHaptics.h"
 #include "IconTint.h"
 #include "MenuConfig.h"
@@ -322,6 +326,17 @@ int main(int argc, char *argv[])
 
     // --- D-Bus Overlay service (skipped in demo for standalone runnability) -
     if (!demo) {
+#ifdef Q_OS_LINUX
+        // Every program the ring opens inherits the no_new_privs flag, and
+        // sudo/pkexec then refuse to run in it. Our unit no longer sets it, so
+        // this catches an old unit file or a parent that sets it.
+        if (prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 1) {
+            qCWarning(lcMain)
+                << "running with NoNewPrivileges: programs opened from the ring"
+                << "cannot use sudo or pkexec. Start the overlay from an"
+                << "up-to-date mx4-overlay.service, which doesn't set it.";
+        }
+#endif
         service = new OverlayService(&app);
 
         QObject::connect(service, &OverlayService::showRequested, &app,

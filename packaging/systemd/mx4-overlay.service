@@ -17,8 +17,10 @@ Type=simple
 ExecStart=%h/.local/bin/mx4-radial
 Restart=on-failure
 RestartSec=3
-# Light hardening (user-service friendly).
-NoNewPrivileges=true
+# No NoNewPrivileges= here, unlike the daemon: the overlay is an app launcher,
+# and every program opened from the ring inherits that flag for good. sudo,
+# pkexec and other setuid helpers then refuse to run, even in a terminal opened
+# from the ring.
 
 [Install]
 WantedBy=graphical-session.target
