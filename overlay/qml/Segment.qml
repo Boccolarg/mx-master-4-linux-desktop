@@ -24,6 +24,8 @@ Item {
     // of its icon + label (follows fillAlpha or stays 1.0, per config).
     property real fillAlpha: 0.82
     property real contentOpacity: 1.0
+    // The ring's size (1.0 = 460 px across): icons, text and marks follow it.
+    property real s: 1.0
 
     // Color scheme. The highlight never drops below 0.85 so the hovered wedge
     // stays obvious even on a very translucent ring.
@@ -34,6 +36,14 @@ Item {
     readonly property real midDeg: startAngle + sweep / 2
     readonly property real midRad: midDeg * Math.PI / 180.0
     readonly property real labelRadius: (innerRadius + outerRadius) / 2
+    readonly property real iconSize: 40 * s
+    // The widest the label can be and stay inside the wedge: the wedge's
+    // chord where the text sits (between the icon and the hub, where the
+    // wedge is narrowest), a little inside its sides. Longer names wrap onto
+    // a second line, then elide.
+    readonly property real textRadius: labelRadius - iconSize / 2
+    readonly property real labelWidth: Math.max(36 * s, Math.min(104 * s,
+        2 * textRadius * Math.sin(Math.max(0, sweep) / 2 * Math.PI / 180) - 12 * s))
 
     // The wedge, painted with QPainter (a Canvas), not Qt Quick Shapes: Shapes
     // cut a filled path into triangles, and on some GPUs pixels along their
@@ -98,9 +108,9 @@ Item {
                 const mid = (a0 + a1) / 2;
                 const half = (a1 - a0) * 0.18;
                 ctx.beginPath();
-                ctx.arc(seg.centerX, seg.centerY, seg.outerRadius - 6,
+                ctx.arc(seg.centerX, seg.centerY, seg.outerRadius - 6 * seg.s,
                         mid - half, mid + half, false);
-                ctx.lineWidth = 3;
+                ctx.lineWidth = 3 * seg.s;
                 ctx.lineCap = "round";
                 ctx.strokeStyle = seg.highlighted
                     ? "rgba(255,255,255," + marker + ")"
@@ -110,32 +120,36 @@ Item {
         }
     }
 
-    // Icon + label at the wedge mid-angle.
+    // Icon + label at the wedge mid-angle. Only the icon grows when the wedge
+    // is highlighted, so the label always keeps inside the wedge.
     Column {
-        spacing: 4
-        width: 96
+        spacing: 4 * seg.s
+        width: Math.max(seg.labelWidth, seg.iconSize)
         x: seg.centerX + seg.labelRadius * Math.cos(seg.midRad) - width / 2
         y: seg.centerY + seg.labelRadius * Math.sin(seg.midRad) - height / 2
         opacity: seg.contentOpacity
-        scale: seg.highlighted ? 1.12 : 1.0
-        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
 
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 40; height: 40
+            width: seg.iconSize; height: seg.iconSize
             fillMode: Image.PreserveAspectFit
+            scale: seg.highlighted ? 1.12 : 1.0
+            Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutBack } }
             // Theme icon by name; missing icons resolve to nothing (no crash).
             source: seg.iconName.length ? ("image://theme/" + seg.iconName) : ""
             visible: status === Image.Ready
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 92
+            width: seg.labelWidth
             horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
             elide: Text.ElideRight
+            lineHeight: 0.95
             text: seg.label
             color: "white"
-            font.pixelSize: 13
+            font.pixelSize: 13 * seg.s
             font.bold: seg.highlighted
         }
     }

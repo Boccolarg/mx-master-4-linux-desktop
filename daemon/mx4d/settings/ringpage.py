@@ -20,6 +20,7 @@ from .model import (
     DEFAULT_RING,
     GROUPS,
     MEDIA_GROUP,
+    RING_SIZES,
     ActionGroup,
     Ring,
     Slot,
@@ -28,6 +29,7 @@ from .model import (
     builtin_of,
     describe,
     group_by_id,
+    ring_size_of,
     shortcut_command,
     shortcut_label,
     shortcut_of,
@@ -116,6 +118,13 @@ class RingPage(Gtk.Box):
         self.opacity.set_size_request(170, -1)
         self.opacity.set_value_pos(Gtk.PositionType.RIGHT)
         self.opacity.connect("value-changed", self._on_look)
+        # A share of the screen's height, so the ring looks the same on every
+        # screen; a percentage typed into config.ini shows as Custom.
+        self.size_combo = Gtk.ComboBoxText()
+        for key, text in RING_SIZES.items():
+            self.size_combo.append(key, text)
+        self.size_combo.append("custom", "Custom (config.ini)")
+        self.size_combo.connect("changed", self._on_look)
         self.dim = Gtk.Switch()
         self.dim.connect("notify::active", self._on_look)
         self.icons_follow = Gtk.Switch()
@@ -125,6 +134,17 @@ class RingPage(Gtk.Box):
         self.tint_button = Gtk.ColorButton(use_alpha=False, title="Flat icon color")
         self.tint_button.set_tooltip_text("Color of the flat icons")
         self.tint_button.connect("color-set", self._on_look)
+        inner.pack_start(
+            setting_row(
+                "Size",
+                "Fits each screen: the same share of its height",
+                self.size_combo,
+                target=self.size_combo,
+            ),
+            False,
+            False,
+            0,
+        )
         inner.pack_start(
             setting_row("Opacity", None, self.opacity, target=self.opacity),
             False,
@@ -402,6 +422,7 @@ class RingPage(Gtk.Box):
         self.opacity.set_value(
             max(20, min(100, doc.get_float("radial", "opacity", 82)))
         )
+        self.size_combo.set_active_id(ring_size_of(doc.get("radial", "size", "")))
         self.dim.set_active(doc.get_bool("radial", "backdrop", True))
         self.icons_follow.set_active(
             doc.get_bool("radial", "icons_follow_opacity", True)
@@ -429,6 +450,9 @@ class RingPage(Gtk.Box):
             return
         doc = self.ctx.doc
         doc.set("radial", "opacity", int(self.opacity.get_value()))
+        size = self.size_combo.get_active_id()
+        if size in RING_SIZES:
+            doc.set("radial", "size", size)
         doc.set("radial", "backdrop", self.dim.get_active())
         doc.set("radial", "icons_follow_opacity", self.icons_follow.get_active())
         tint_before = doc.get("radial", "icon_color", "")

@@ -32,6 +32,28 @@ from typing import Optional
 from ..config import CONFIG_PATH, MEDIA_RING, _new_parser, write_parser_atomically
 
 DEFAULT_RING = "default"
+
+# [radial] size: the ring's share of the height of the screen it opens on
+# (common/RingSize.h); a number is a percentage. medium is the default.
+RING_SIZES = {
+    "small": "Small",
+    "medium": "Medium",
+    "large": "Large",
+    "extra-large": "Extra large",
+}
+DEFAULT_RING_SIZE = "medium"
+
+
+def ring_size_of(value: str) -> str:
+    """The RING_SIZES key a [radial] size value means (a number: "custom")."""
+    v = value.strip().lower()
+    if v in ("", "auto"):
+        return DEFAULT_RING_SIZE
+    if v in ("xlarge", "extra large"):
+        return "extra-large"
+    return v if v in RING_SIZES else "custom"
+
+
 MEDIA_STYLE = "media"
 APP_RINGS_SECTION = "app_rings"
 
@@ -586,6 +608,8 @@ __all__ = [
     "ACTION_SUBMENU",
     "APP_RINGS_SECTION",
     "DEFAULT_RING",
+    "DEFAULT_RING_SIZE",
+    "RING_SIZES",
     "MEDIA_ACTIONS",
     "MEDIA_RING",
     "MEDIA_STYLE",
@@ -614,6 +638,7 @@ __all__ = [
     "media_command",
     "media_of",
     "ring_name",
+    "ring_size_of",
     "screenshot_command",
     "power_command",
     "window_command",

@@ -21,11 +21,14 @@ Rectangle {
     focus: true
 
     // Geometry of the ring. The window leaves a margin around it for an open
-    // group's fan, and a media ring's track line and volume gauge.
+    // group's fan, and a media ring's track line and volume gauge. Everything
+    // is drawn at the size "s" ([radial] size: the ring takes a share of the
+    // height of the screen it opens on; 1.0 = 460 px across).
+    readonly property real s: ringScale
     readonly property real cx: width / 2
     readonly property real cy: height / 2
-    readonly property real innerRadius: 72
-    readonly property real outerRadius: 230
+    readonly property real innerRadius: 72 * s
+    readonly property real outerRadius: 230 * s
     // Dead-zone radius: pointer inside this targets the center hub.
     readonly property real deadZone: innerRadius
 
@@ -37,7 +40,7 @@ Rectangle {
     // Volume gauge: an arc just outside the ring, 300 degrees clockwise from
     // 7 o'clock to 5 o'clock (angles clockwise from 12 o'clock); the gap at
     // 6 o'clock holds the level.
-    readonly property real gaugeRadius: outerRadius + 18
+    readonly property real gaugeRadius: outerRadius + 18 * s
     readonly property real gaugeStart: 210
     readonly property real gaugeSweep: 300
     readonly property bool showGauge: media && Volume.available
@@ -48,8 +51,8 @@ Rectangle {
     // Angles here are clockwise from 12 o'clock.
     readonly property bool fanOpen: Radial.expandedIndex >= 0 && fanCount > 0
     readonly property int fanCount: Radial.childSegments.length
-    readonly property real fanInner: (media ? gaugeRadius + 14 : outerRadius) + 10
-    readonly property real fanOuter: fanInner + 100
+    readonly property real fanInner: (media ? gaugeRadius + 14 * s : outerRadius) + 10 * s
+    readonly property real fanOuter: fanInner + 100 * s
     readonly property real fanStep: fanCount > 0 ? Math.min(26, 360 / fanCount) : 0
     readonly property real fanStart: Radial.expandedIndex * 360 / Math.max(1, rep.count)
                                      - fanCount * fanStep / 2
@@ -145,6 +148,7 @@ Rectangle {
                                            : "media-playback-start")
                           : modelData.icon
                 highlighted: Radial.highlightedIndex === index
+                s: root.s
                 group: modelData.group === true
                 open: Radial.expandedIndex === index
                 fillAlpha: ringOpacity
@@ -182,8 +186,9 @@ Rectangle {
 
                     centerX: root.cx
                     centerY: root.cy
-                    innerRadius: root.fanInner - (1 - fan.progress) * 30
-                    outerRadius: root.fanOuter - (1 - fan.progress) * 90
+                    innerRadius: root.fanInner - (1 - fan.progress) * 30 * root.s
+                    outerRadius: root.fanOuter - (1 - fan.progress) * 90 * root.s
+                    s: root.s
                     property real gap: 3
                     startAngle: root.fanStart + index * root.fanStep - 90 + gap / 2
                     sweep: root.fanStep - gap
@@ -200,7 +205,7 @@ Rectangle {
         // --- center hub ---------------------------------------------------
         Rectangle {
             id: hub
-            width: root.innerRadius * 2 - 12
+            width: root.innerRadius * 2 - 12 * root.s
             height: width
             radius: width / 2
             x: root.cx - width / 2
@@ -264,13 +269,13 @@ Rectangle {
 
             Column {
                 anchors.centerIn: parent
-                spacing: 3
+                spacing: 3 * root.s
                 opacity: root.contentOpacity
                 readonly property bool playPause: root.media
                                                   && Radial.centerVerb === "play-pause"
                 Image {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 44; height: 44
+                    width: 44 * root.s; height: width
                     fillMode: Image.PreserveAspectFit
                     source: parent.playPause
                             ? ("image://theme/" + (Media.playing ? "media-playback-pause"
@@ -281,13 +286,13 @@ Rectangle {
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: root.innerRadius * 2 - 24
+                    width: root.innerRadius * 2 - 24 * root.s
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
                     text: parent.playPause ? (Media.playing ? "Pause" : "Play")
                                            : Radial.centerLabel
                     color: "white"
-                    font.pixelSize: 13
+                    font.pixelSize: 13 * root.s
                     font.bold: true
                 }
             }
@@ -300,7 +305,7 @@ Rectangle {
             ShapePath { // groove
                 fillColor: "transparent"
                 strokeColor: Qt.rgba(0.10, 0.11, 0.16, Math.max(ringOpacity, 0.7))
-                strokeWidth: 12
+                strokeWidth: 12 * root.s
                 capStyle: ShapePath.RoundCap
                 PathAngleArc {
                     centerX: root.cx; centerY: root.cy
@@ -312,7 +317,7 @@ Rectangle {
             ShapePath { // level
                 fillColor: "transparent"
                 strokeColor: Volume.muted ? Qt.rgba(1, 1, 1, 0.35) : root.accent
-                strokeWidth: 6
+                strokeWidth: 6 * root.s
                 capStyle: ShapePath.RoundCap
                 PathAngleArc {
                     centerX: root.cx; centerY: root.cy
@@ -324,7 +329,7 @@ Rectangle {
         }
         Rectangle { // knob at the level's end
             visible: root.showGauge
-            width: 14; height: 14; radius: 7
+            width: 14 * root.s; height: width; radius: width / 2
             readonly property point at: root.gaugePoint(
                 root.gaugeStart + root.gaugeSweep * root.volumeFrac)
             x: at.x - width / 2
@@ -338,8 +343,8 @@ Rectangle {
             id: levelPill
             visible: root.showGauge
             z: 2
-            width: levelRow.implicitWidth + 20
-            height: 28
+            width: levelRow.implicitWidth + 20 * root.s
+            height: 28 * root.s
             radius: height / 2
             x: root.cx - width / 2
             y: root.cy + root.gaugeRadius - height / 2
@@ -348,10 +353,10 @@ Rectangle {
             Row {
                 id: levelRow
                 anchors.centerIn: parent
-                spacing: 6
+                spacing: 6 * root.s
                 Image {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 18; height: 18
+                    width: 18 * root.s; height: width
                     source: "image://theme/" + (Volume.muted || Volume.percent === 0
                         ? "audio-volume-muted"
                         : Volume.percent < 34 ? "audio-volume-low"
@@ -362,7 +367,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Volume.muted ? "Muted" : Volume.percent + "%"
                     color: "white"
-                    font.pixelSize: 13
+                    font.pixelSize: 13 * root.s
                     font.bold: true
                 }
             }
@@ -379,22 +384,22 @@ Rectangle {
             id: trackPill
             visible: root.media
             z: 2
-            width: Math.min(trackRow.implicitWidth + 28, root.width - 40)
-            height: 32
+            width: Math.min(trackRow.implicitWidth + 28 * root.s, root.width - 40 * root.s)
+            height: 32 * root.s
             radius: height / 2
             x: root.cx - width / 2
-            y: root.cy - root.gaugeRadius - 24 - height / 2
+            y: root.cy - root.gaugeRadius - 24 * root.s - height / 2
             color: root.panelColor
             border.color: Qt.rgba(1, 1, 1, trackTap.containsMouse && Media.available
                                            ? 0.5 : 0.15)
             Row {
                 id: trackRow
                 anchors.centerIn: parent
-                spacing: 8
+                spacing: 8 * root.s
                 // The cover, or the player's icon when there is none.
                 Item {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 24; height: 24
+                    width: 24 * root.s; height: width
                     visible: Media.available
                     Image {
                         id: thumb
@@ -408,7 +413,7 @@ Rectangle {
                     }
                     Image {
                         anchors.centerIn: parent
-                        width: 18; height: 18
+                        width: 18 * root.s; height: width
                         source: Media.available ? "image://theme/" + Media.playerIcon : ""
                         visible: thumb.status !== Image.Ready
                     }
@@ -417,13 +422,13 @@ Rectangle {
                     id: trackText
                     anchors.verticalCenter: parent.verticalCenter
                     // Grow with the text, up to what the pill allows.
-                    width: Math.min(implicitWidth, root.width - 96)
+                    width: Math.min(implicitWidth, root.width - 96 * root.s)
                     elide: Text.ElideRight
                     text: !Media.available ? "Nothing playing"
                           : (Media.title.length ? Media.title : "Unknown title")
                             + (Media.artist.length ? "  ·  " + Media.artist : "")
                     color: Media.available ? "white" : Qt.rgba(1, 1, 1, 0.7)
-                    font.pixelSize: 14
+                    font.pixelSize: 14 * root.s
                     font.bold: Media.available
                 }
             }
@@ -440,13 +445,14 @@ Rectangle {
     // Flick-mode hint: shown only when the ring is steered by a thumb-slide.
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: root.media ? 8 : 56
+        // Just below the ring (below the level in a media ring).
+        y: root.cy + (root.media ? root.gaugeRadius + 22 * root.s
+                                 : root.outerRadius + 14 * root.s)
         visible: Radial.flickMode
         opacity: root.openProgress * 0.9
         text: "slide to aim · release to pick"
         color: "white"
-        font.pixelSize: 13
+        font.pixelSize: 13 * root.s
         style: Text.Outline
         styleColor: Qt.rgba(0, 0, 0, 0.65)
     }
@@ -474,7 +480,7 @@ Rectangle {
         }
 
         function onGauge(p) {
-            return root.showGauge && Math.abs(p.radius - root.gaugeRadius) <= 16;
+            return root.showGauge && Math.abs(p.radius - root.gaugeRadius) <= 16 * root.s;
         }
 
         // The volume at a gauge angle; the gap snaps to the nearer end.
@@ -488,8 +494,8 @@ Rectangle {
 
         // The slot of an open group's fan under a point, or -1.
         function fanIndex(p) {
-            if (!root.fanOpen || p.radius < root.fanInner - 6
-                || p.radius > root.fanOuter + 24)
+            if (!root.fanOpen || p.radius < root.fanInner - 6 * root.s
+                || p.radius > root.fanOuter + 24 * root.s)
                 return -1;
             const rel = ((p.deg - root.fanStart) % 360 + 360) % 360;
             if (rel >= root.fanCount * root.fanStep)
@@ -541,7 +547,8 @@ Rectangle {
             if (fanIndex(p) >= 0) {
                 Radial.highlightChild(fanIndex(p));
                 Radial.commit();
-            } else if (p.radius > (root.media ? root.gaugeRadius : root.outerRadius) + 20) {
+            } else if (p.radius > (root.media ? root.gaugeRadius : root.outerRadius)
+                                  + 20 * root.s) {
                 if (root.fanOpen)
                     Radial.collapse();
                 else

@@ -156,6 +156,13 @@ ring of `mx4-screenshot` actions; the helper waits for the ring to close before
 taking the picture. The Window ring's `mx4-window` actions likewise wait for the
 focus to return to the window the ring was opened over.
 
+**Size.** `[radial] size` (`small`, `medium`, `large`, `extra-large` or a
+percentage, `common/RingSize.h`) is the ring's share of the height of the screen
+under the pointer, in Qt's logical pixels, so it looks the same on any screen and
+desktop scaling. `main.cpp` turns it into `ringScale` (1.0 = the 460 px ring in a
+760 px window) and the QML draws everything at that scale. A label is as wide as
+its wedge is where the text sits, and wraps onto a second line before it elides.
+
 **Groups.** A submenu slot with `expand=true` is a group: committing it calls
 `RadialController::toggleExpansion`, which loads that ring's slots as
 `childSegments` (`expandedIndex` is the group's slot). The QML fans them out on
