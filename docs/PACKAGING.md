@@ -21,7 +21,8 @@ Gentoo were dropped from this fork because nobody could build or test them.
     (`dbus-send`), volume and mute through `wpctl` or `pactl`. `mx4-playpause` is its older
     name, a small wrapper that must ship next to it.
   - `mx4-screenshot` — screenshots (area, window, screen; saved or copied) through the
-    desktop's own tool: `gnome-screenshot`, Spectacle or `xfce4-screenshooter`. Notifies
+    desktop's own tool: `cinnamon-screenshot` (Cinnamon 6.8), `gnome-screenshot`,
+    Spectacle or `xfce4-screenshooter`. Notifies
     with `notify-send`.
   - `mx4-window` — window actions on the window under the ring: the desktop's own
     shortcuts (Cinnamon/GNOME settings via `gsettings` + `xdotool`, KWin over D-Bus), else
@@ -84,7 +85,9 @@ Package names were cross-checked against the live Debian package database.
   bookworm/Ubuntu 24.04 ship 5.x).
 - **Recommends:** `wireplumber | pulseaudio-utils` (`wpctl` or `pactl`, for the media
   ring's volume gauge and the `mx4-media` volume actions); `gnome-screenshot |
-  kde-spectacle | xfce4-screenshooter`, `libnotify-bin` and `xdg-user-dirs` (`mx4-screenshot`);
+  cinnamon (>= 6.8.5) | kde-spectacle | xfce4-screenshooter` (Cinnamon 6.8.5 and later
+  ship `cinnamon-screenshot`; `gnome-screenshot` stays first, so apt never pulls in a whole
+  desktop for it), `libnotify-bin` and `xdg-user-dirs` (`mx4-screenshot`);
   `wmctrl` (`mx4-window` actions the desktop has no shortcut for); `zenity` (`mx4-power`'s
   confirmation where the desktop has no dialog of its own); `xdotool` and `x11-utils`
   (`mx4-keys` shortcut slots and the Cinnamon menu slot of the built-in ring).
