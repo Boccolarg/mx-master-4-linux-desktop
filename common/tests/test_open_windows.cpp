@@ -86,6 +86,21 @@ int main()
         "NoDisplay=true\nExec=kitty +open %U\n");
     write(system + QStringLiteral("/kde4/dolphin.desktop"),
         "[Desktop Entry]\nType=Application\nName=Dolphin\nExec=dolphin\n");
+    // Chromium and two of its web apps, as Chromium writes them.
+    write(system + QStringLiteral("/chromium-browser.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Chromium Web Browser\n"
+        "Icon=chromium\nExec=chromium-browser %U\nStartupWMClass=chromium\n");
+    write(user + QStringLiteral("/chrome-hnpf-Default.desktop"),
+        "[Desktop Entry]\nType=Application\nName=WhatsApp Web\n"
+        "Icon=chrome-hnpf-Default\nStartupWMClass=crx_hnpf\n"
+        "Exec=/usr/bin/chromium-browser --profile-directory=Default "
+        "--app-id=hnpf\n");
+    write(user + QStringLiteral("/chrome-cifh-Default.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Microsoft Teams (PWA)\n"
+        "Icon=/home/u/.local/share/icons/hicolor/512x512/apps/cifh.png\n"
+        "StartupWMClass=crx_cifh\n"
+        "Exec=/usr/bin/chromium-browser --profile-directory=Default "
+        "--app-id=cifh\n");
     write(system + QStringLiteral("/hidden.desktop"),
         "[Desktop Entry]\nType=Application\nName=Gone\nHidden=true\n"
         "StartupWMClass=gone\n");
@@ -109,6 +124,16 @@ int main()
     check("not hidden ones", nameOf(index, "gone", "gone"),
         QStringLiteral("(none)"));
     check("unknown", nameOf(index, "xlogo", "XLogo"), QStringLiteral("(none)"));
+    // A web app: its instance names it, under the browser's class.
+    check("a web app by its file name",
+        nameOf(index, "chrome-hnpf-Default", "Chromium-browser"),
+        QStringLiteral("WhatsApp Web"));
+    check("a web app by StartupWMClass",
+        nameOf(index, "crx_cifh", "Chromium-browser"),
+        QStringLiteral("Microsoft Teams (PWA)"));
+    check("the browser itself",
+        nameOf(index, "chromium-browser", "Chromium-browser"),
+        QStringLiteral("Chromium Web Browser"));
     check("Exec, past env",
         execProgram(
             QStringLiteral("env GDK_BACKEND=x11 /opt/app/bin/Thing --x")),

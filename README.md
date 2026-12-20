@@ -242,7 +242,8 @@ directly through `wmctrl`. On Plasma it runs KWin's own shortcuts.
 The **Window switcher** (`submenu = open-windows`, or a *Built-in* slot set to **Open
 windows**) fills itself, each time it opens, with the windows open on the current
 workspace and on the screen the pointer is on, in the taskbar's order (at most 12). Pick
-one to switch to it; a minimized one comes back. Each wedge shows the app's icon and name,
+one to switch to it; a minimized one comes back. Middle-click one to close it (as its close
+button would): its wedge goes at once and the ring stays open, to close several in a row. Each wedge shows the app's icon and name,
 or the window's title when the app has several windows there. A dot marks the window you
 opened the ring over, and minimized windows are dimmed. With `N/expand = true` the windows
 fan out around the main ring (a group); as the ring a hold opens (`[trigger] hold_menu =

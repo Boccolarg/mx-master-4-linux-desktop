@@ -32,6 +32,10 @@ QVector<OpenWindow> windowsHere();
 // Ask the window manager to bring this window forward (unminimized, focused).
 bool activate(quint32 id);
 
+// Ask the window manager to close this window, as its close button would (the
+// app may still ask about unsaved work).
+bool close(quint32 id);
+
 // "x11-window:<id>": the icon name of a window's own icon (_NET_WM_ICON),
 // served by the overlay's icon provider through windowIcon().
 QString iconId(quint32 id);

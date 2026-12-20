@@ -432,6 +432,30 @@ bool activate(quint32 id)
     return true;
 }
 
+bool close(quint32 id)
+{
+    xcb_connection_t *c = connection();
+    if (!c || id == 0) {
+        return false;
+    }
+    // EWMH _NET_CLOSE_WINDOW: the timestamp, then source 2 (a pager).
+    xcb_client_message_event_t event;
+    std::memset(&event, 0, sizeof(event));
+    event.response_type = XCB_CLIENT_MESSAGE;
+    event.format = 32;
+    event.window = id;
+    event.type = intern(c, QByteArrayLiteral("_NET_CLOSE_WINDOW"));
+    event.data.data32[0] = XCB_CURRENT_TIME;
+    event.data.data32[1] = 2;
+    xcb_send_event(c, 0, rootWindow(c),
+        XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT
+            | XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY,
+        reinterpret_cast<const char *>(&event));
+    xcb_flush(c);
+    qCInfo(lcWindows) << "close window" << Qt::hex << Qt::showbase << id;
+    return true;
+}
+
 QImage windowIcon(quint32 id, int size)
 {
     xcb_connection_t *c = connection();
@@ -494,6 +518,11 @@ QVector<OpenWindow> windowsHere()
 }
 
 bool activate(quint32)
+{
+    return false;
+}
+
+bool close(quint32)
 {
     return false;
 }

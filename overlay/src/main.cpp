@@ -357,6 +357,9 @@ int main(int argc, char *argv[])
         controller, &RadialController::windowActivationRequested, &app,
         [](uint windowId) { windowlist::activate(windowId); },
         Qt::QueuedConnection);
+    // A window middle-clicked there: closed while the ring stays open.
+    QObject::connect(controller, &RadialController::windowCloseRequested, &app,
+        [](uint windowId) { windowlist::close(windowId); });
 
     // --- D-Bus Overlay service (skipped in demo for standalone runnability) -
     if (!demo) {

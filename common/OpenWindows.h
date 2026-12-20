@@ -128,10 +128,13 @@ public:
 
     // The app a window with this WM_CLASS (instance, class) belongs to, or
     // nullptr. StartupWMClass first, then the file name, then its last part
-    // ("org.mozilla.firefox" for "firefox"), then the program it runs.
+    // ("org.mozilla.firefox" for "firefox"), then the program it runs. Each
+    // tries the instance before the class, as GNOME Shell does: Chromium names
+    // its web apps by instance ("chrome-<id>-Default" or "crx_<id>") under the
+    // browser's own class, which would otherwise find the browser.
     const AppEntry *find(const QString &instance, const QString &wmClass) const
     {
-        const QString keys[] = {wmClass.toLower(), instance.toLower()};
+        const QString keys[] = {instance.toLower(), wmClass.toLower()};
         for (const QHash<QString, int> *map :
             {&m_byWmClass, &m_byId, &m_byIdTail, &m_byExec}) {
             for (const QString &key : keys) {

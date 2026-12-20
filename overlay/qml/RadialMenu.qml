@@ -484,7 +484,7 @@ Rectangle {
         id: tracker
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
 
         // Dragging along the volume gauge (a media ring only).
         property bool draggingVolume: false
@@ -560,6 +560,15 @@ Rectangle {
             }
             if (mouse.button === Qt.RightButton) {
                 Radial.back();
+                return;
+            }
+            // Middle-click: close the window under the pointer (a Window
+            // switcher, in the ring or in a fan), then highlight what is
+            // under the pointer now.
+            if (mouse.button === Qt.MiddleButton) {
+                feed(mouse.x, mouse.y);
+                Radial.closeHighlighted();
+                feed(mouse.x, mouse.y);
                 return;
             }
             // A click on an open group's fan picks from it. A click outside

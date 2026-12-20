@@ -88,6 +88,11 @@ public slots:
     // Fold an open group's fan away (a click outside it, right-click).
     void collapse();
 
+    // Middle-click: close the highlighted window of a Window switcher (in the
+    // ring or in an open fan). Its slot goes at once and the ring stays open,
+    // so several can be closed in a row. Anything else: nothing.
+    void closeHighlighted();
+
     // Keyboard navigation (arrow keys / tab).
     void highlightNext();
     void highlightPrev();
@@ -140,6 +145,8 @@ signals:
     // A window picked in a Window switcher ring; main brings it forward once
     // the ring has closed.
     void windowActivationRequested(uint windowId);
+    // A window middle-clicked in a Window switcher: main asks it to close.
+    void windowCloseRequested(uint windowId);
 
 private:
     void setHighlightedIndex(int idx);

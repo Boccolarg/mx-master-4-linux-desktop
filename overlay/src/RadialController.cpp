@@ -162,6 +162,50 @@ void RadialController::collapse()
     emit highlightChanged();
 }
 
+void RadialController::closeHighlighted()
+{
+    const auto isWindow = [](const MenuItem &item) {
+        return item.actionType == QLatin1String("window") && item.windowId != 0;
+    };
+    // An open fan's slot first, then the ring's.
+    if (m_childHighlighted >= 0 && m_childHighlighted < m_children.size()) {
+        const MenuItem item = m_children.at(m_childHighlighted);
+        if (!isWindow(item)) {
+            return;
+        }
+        qCInfo(lcRadial) << "close window" << item.id << item.label;
+        emit windowCloseRequested(item.windowId);
+        m_children.removeAt(m_childHighlighted);
+        m_childSegments.removeAt(m_childHighlighted);
+        m_childHighlighted = -1;
+        if (m_haptics) {
+            m_haptics->tick();
+        }
+        if (m_children.isEmpty()) {
+            collapse();
+            return;
+        }
+        emit expansionChanged();
+        emit highlightChanged();
+        return;
+    }
+    if (m_highlightedIndex < 0 || m_highlightedIndex >= m_items.size()
+        || !isWindow(m_items.at(m_highlightedIndex))) {
+        return;
+    }
+    const MenuItem item = m_items.at(m_highlightedIndex);
+    qCInfo(lcRadial) << "close window" << item.id << item.label;
+    emit windowCloseRequested(item.windowId);
+    m_items.removeAt(m_highlightedIndex);
+    m_segments.removeAt(m_highlightedIndex);
+    m_highlightedIndex = -1;
+    if (m_haptics) {
+        m_haptics->tick();
+    }
+    emit menuChanged();
+    emit highlightChanged();
+}
+
 void RadialController::highlightChild(int index)
 {
     if (index < 0 || index >= m_children.size()) {

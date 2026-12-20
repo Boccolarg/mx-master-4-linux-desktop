@@ -251,7 +251,8 @@ OPEN_WINDOWS_GROUP = ActionGroup(
     slot_label="Windows",
     slot_icons=("view-multiple-objects", "preferences-system-windows"),
     hint="Shows the windows open on this workspace and screen when the ring "
-    "opens; pick one to switch to it. The dot marks the one you are in.",
+    "opens; pick one to switch to it, middle-click one to close it. The dot "
+    "marks the one you are in.",
 )
 GROUPS = (
     MEDIA_GROUP,
