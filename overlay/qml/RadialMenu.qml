@@ -134,7 +134,8 @@ Rectangle {
                 // are 0 deg = 3 o'clock, CW positive in screen space, so we
                 // rotate by -90 and gap slightly for separation.
                 property real n: rep.count
-                property real gap: 3
+                // No gap for a ring's only slot: it is the whole ring.
+                property real gap: n > 1 ? 3 : 0
                 startAngle: (-90 - (360 / n) / 2) + index * (360 / n) + gap / 2
                 sweep: (360 / n) - gap
                 // Play/Pause and Mute say what a click will do now.

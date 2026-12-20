@@ -47,10 +47,12 @@ Item {
     // The widest the label can be and stay inside the wedge: the wedge's
     // chord where the text sits (between the icon and the hub, where the
     // wedge is narrowest), a little inside its sides. Longer names wrap onto
-    // a second line, then elide.
+    // a second line, then elide. A wedge wider than half the ring is never
+    // that narrow (its chord shrinks again past 180 degrees): the widest.
     readonly property real textRadius: labelRadius - iconSize / 2
     readonly property real labelWidth: Math.max(36 * s, Math.min(104 * s,
-        2 * textRadius * Math.sin(Math.max(0, sweep) / 2 * Math.PI / 180) - 12 * s))
+        2 * textRadius * Math.sin(Math.min(180, Math.max(0, sweep)) / 2 * Math.PI / 180)
+        - 12 * s))
 
     // The wedge, painted with QPainter (a Canvas), not Qt Quick Shapes: Shapes
     // cut a filled path into triangles, and on some GPUs pixels along their
@@ -103,9 +105,17 @@ Item {
             const a0 = seg.startAngle * Math.PI / 180;
             const a1 = (seg.startAngle + seg.sweep) * Math.PI / 180;
             ctx.beginPath();
-            ctx.arc(seg.centerX, seg.centerY, seg.outerRadius, a0, a1, false);
-            ctx.arc(seg.centerX, seg.centerY, seg.innerRadius, a1, a0, true);
-            ctx.closePath();
+            if (seg.sweep >= 359.99) {
+                // A ring's only slot: the whole ring, with no gap and no
+                // radial edge (the inner circle runs the other way: a hole).
+                ctx.arc(seg.centerX, seg.centerY, seg.outerRadius, 0, 2 * Math.PI, false);
+                ctx.moveTo(seg.centerX + seg.innerRadius, seg.centerY);
+                ctx.arc(seg.centerX, seg.centerY, seg.innerRadius, 2 * Math.PI, 0, true);
+            } else {
+                ctx.arc(seg.centerX, seg.centerY, seg.outerRadius, a0, a1, false);
+                ctx.arc(seg.centerX, seg.centerY, seg.innerRadius, a1, a0, true);
+                ctx.closePath();
+            }
             ctx.fillStyle = css(fill);
             ctx.fill();
             ctx.lineWidth = edgeWidth;

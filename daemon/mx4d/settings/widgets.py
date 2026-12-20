@@ -219,15 +219,20 @@ class RingPreview(Gtk.DrawingArea):
             cr.fill()
 
         span = 360.0 / n if n else 360.0
-        gap = 1.2
+        gap = 1.2 if n > 1 else 0.0  # a ring's only slot is the whole ring
         for k, slot in enumerate(self.ring.slots):
             on = k + 1 == self.selected
             a0 = math.radians(k * span - span / 2 + gap - 90)
             a1 = math.radians(k * span + span / 2 - gap - 90)
             cr.new_path()
-            cr.arc(cx, cy, outer, a0, a1)
-            cr.arc_negative(cx, cy, inner, a1, a0)
-            cr.close_path()
+            if n == 1:
+                cr.arc(cx, cy, outer, 0, 2 * math.pi)
+                cr.new_sub_path()
+                cr.arc_negative(cx, cy, inner, 2 * math.pi, 0)
+            else:
+                cr.arc(cx, cy, outer, a0, a1)
+                cr.arc_negative(cx, cy, inner, a1, a0)
+                cr.close_path()
             if on:
                 cr.set_source_rgba(accent.red, accent.green, accent.blue, 0.38)
             else:
