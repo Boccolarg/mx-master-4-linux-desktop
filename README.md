@@ -214,8 +214,11 @@ A notification shows each shot, with buttons to open it or its folder. The ring 
 of the way before the picture is taken. The work is done by the `mx4-screenshot` helper
 (`area`, `window`, `screen`, the same with `-copy`, `timer` for the screen in 5 seconds,
 `tool`, `folder`), which you can also bind to keyboard shortcuts. It uses your desktop's
-own tool: `gnome-screenshot` (Cinnamon), Spectacle (Plasma) or `xfce4-screenshooter`;
-with `gnome-screenshot`, shots keep its folder and file names, and copies need `xclip`.
+own tool: `cinnamon-screenshot` (Cinnamon 6.8 and later, as in Linux Mint 27),
+`gnome-screenshot` (older Cinnamon), Spectacle (Plasma) or `xfce4-screenshooter`. With
+`cinnamon-screenshot` or `gnome-screenshot`, shots keep the tool's folder and file names.
+Cinnamon copies shots to the clipboard itself (`cinnamon-screenshot` 6.8.5 or later);
+with `gnome-screenshot`, copies need `xclip`.
 Like the media ring, it is saved as `[radial:screenshot]` once you edit it, and Reset
 brings the built-in one back.
 

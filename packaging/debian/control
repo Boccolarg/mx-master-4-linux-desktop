@@ -38,7 +38,7 @@ Depends: ${shlibs:Depends},
          dbus-bin | dbus
 Recommends: liblayershellqtinterface6 | liblayershellqtinterface5,
             wireplumber | pulseaudio-utils,
-            gnome-screenshot | kde-spectacle | xfce4-screenshooter,
+            gnome-screenshot | cinnamon (>= 6.8.5) | kde-spectacle | xfce4-screenshooter,
             libnotify-bin,
             wmctrl,
             zenity,

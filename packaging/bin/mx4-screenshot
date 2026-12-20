@@ -10,10 +10,12 @@
 #   mx4-screenshot tool        the screenshot app, with all its options
 #   mx4-screenshot folder      open the folder screenshots are saved in
 #
-# It uses the desktop's own tool: gnome-screenshot (Cinnamon, GNOME, MATE),
-# Spectacle (KDE Plasma) or xfce4-screenshooter, whichever is installed (KDE
-# prefers Spectacle). Saved files go where that tool saves them, and a
-# notification shows each one, with a button to open it.
+# It uses the desktop's own tool: cinnamon-screenshot (Cinnamon 6.8 and
+# later, e.g. Linux Mint 27), gnome-screenshot (older Cinnamon, GNOME, MATE),
+# Spectacle (KDE Plasma) or xfce4-screenshooter, whichever is installed
+# (Cinnamon prefers its own tool, KDE prefers Spectacle). Saved files go where
+# that tool saves them, with its file names, and a notification shows each
+# one, with a button to open it.
 #
 # The ring starts its action just before it closes, so the ring would be in
 # the picture: wait until its window is gone first. Keep the action names in
@@ -64,6 +66,11 @@ uri_path() {
     esac
 }
 
+# A string setting, without the quotes gsettings prints ("" if unset).
+gsetting() {
+    gsettings get "$1" "$2" 2>/dev/null | sed "s/^'//; s/'\$//"
+}
+
 pictures_dir() {
     local dir=""
     command -v xdg-user-dir >/dev/null 2>&1 && dir="$(xdg-user-dir PICTURES)"
@@ -92,9 +99,13 @@ wait_for_ring() {
 TOOL=""
 case "${XDG_CURRENT_DESKTOP:-}" in
     *KDE*) command -v spectacle >/dev/null 2>&1 && TOOL=spectacle ;;
+    *Cinnamon*)
+        command -v cinnamon-screenshot >/dev/null 2>&1 && TOOL=cinnamon-screenshot ;;
 esac
 if [ -z "${TOOL}" ]; then
-    for candidate in gnome-screenshot xfce4-screenshooter spectacle; do
+    # cinnamon-screenshot last: away from Cinnamon it can only take the screen.
+    for candidate in gnome-screenshot xfce4-screenshooter spectacle \
+        cinnamon-screenshot; do
         if command -v "${candidate}" >/dev/null 2>&1; then
             TOOL="${candidate}"
             break
@@ -105,8 +116,8 @@ if [ -z "${TOOL}" ]; then
     notify "No screenshot tool" \
         "Install gnome-screenshot, Spectacle or xfce4-screenshooter." \
         dialog-warning
-    echo "${PROG}: no screenshot tool (gnome-screenshot, spectacle," \
-         "xfce4-screenshooter)" >&2
+    echo "${PROG}: no screenshot tool (cinnamon-screenshot, gnome-screenshot," \
+         "spectacle, xfce4-screenshooter)" >&2
     exit 1
 fi
 
@@ -114,9 +125,11 @@ fi
 save_dir() {
     local dir=""
     case "${TOOL}" in
+        cinnamon-screenshot)
+            dir="$(uri_path "$(gsetting org.cinnamon.screenshot save-directory)")" ;;
         gnome-screenshot)
-            dir="$(uri_path "$(gsettings get org.gnome.gnome-screenshot \
-                auto-save-directory 2>/dev/null | sed "s/^'//; s/'\$//")")" ;;
+            dir="$(uri_path "$(gsetting org.gnome.gnome-screenshot \
+                auto-save-directory)")" ;;
         spectacle)
             for reader in kreadconfig6 kreadconfig5; do
                 if command -v "${reader}" >/dev/null 2>&1; then
@@ -141,7 +154,7 @@ target="${ACTION%-copy}" # area | window | screen | timer | tool
 
 args=()
 case "${TOOL}" in
-    gnome-screenshot)
+    gnome-screenshot | cinnamon-screenshot) # the same options
         case "${target}" in
             area) args=(-a) ;;
             window) args=(-w) ;;
@@ -171,9 +184,36 @@ case "${TOOL}" in
         fi ;;
 esac
 
-# The name gnome-screenshot gives a shot in dir, in the user's language
-# ("Schermata del 2026-11-29 18-30-00.png"), never one that is taken.
+# The name the tool gives a shot in dir, in the user's language, never one
+# that is taken.
 shot_name() {
+    if [ "${TOOL}" = cinnamon-screenshot ]; then
+        cinnamon_shot_name "$1"
+    else
+        gnome_shot_name "$1"
+    fi
+}
+
+# cinnamon-screenshot: "Schermata 2026-12-20 18-30-00.123.png", in the file
+# type set in its preferences.
+cinnamon_shot_name() {
+    local dir="$1" word=Screenshot ext name
+    if command -v gettext >/dev/null 2>&1; then
+        word="$(TEXTDOMAIN=cinnamon gettext Screenshot)"
+    fi
+    [[ -n "${word}" && "${word}" != */* ]] || word=Screenshot
+    ext="$(gsetting org.cinnamon.screenshot default-file-type)"
+    case "${ext}" in png | jpg | jpeg | bmp | tif | tiff) ;; *) ext=png ;; esac
+    name="${word} $(date '+%Y-%m-%d %H-%M-%S.%3N').${ext}"
+    while [ -e "${dir}/${name}" ]; do
+        sleep 0.002
+        name="${word} $(date '+%Y-%m-%d %H-%M-%S.%3N').${ext}"
+    done
+    printf '%s' "${name}"
+}
+
+# gnome-screenshot: "Schermata del 2026-11-29 18-30-00.png".
+gnome_shot_name() {
     local dir="$1" stamp template again name n=2
     stamp="$(date '+%Y-%m-%d %H-%M-%S')"
     template='Screenshot from %s.%s'
@@ -219,25 +259,48 @@ if [ "${target}" = tool ] || [ "${TOOL}" = spectacle ]; then
     exec "${TOOL}" "${args[@]}"
 fi
 
-# gnome-screenshot: always into a file we name, so a cancelled area (which
-# still exits 0) is told apart from a shot, and the notification can show it.
-if [ "${TOOL}" = gnome-screenshot ]; then
+# No file came out of the tool (its exit status in $1). A cancelled area
+# exits 0 (gnome-screenshot) or 1 (cinnamon-screenshot): say nothing then.
+# Any other failure gets a notification.
+no_shot() {
+    if [ "$1" -ne 0 ] && [ "${target}" != area ]; then
+        notify "No screenshot" "The screenshot tool could not take it." \
+            dialog-warning
+        echo "${PROG}: ${TOOL} failed (exit $1)" >&2
+        exit 1
+    fi
+    exit 0
+}
+
+# gnome-screenshot and cinnamon-screenshot: always into a file we name, so a
+# cancelled area is told apart from a shot, and the notification can show it.
+if [ "${TOOL}" = gnome-screenshot ] || [ "${TOOL}" = cinnamon-screenshot ]; then
     if ${copy}; then
-        if [ -z "$(clipboard_tool)" ]; then
-            exec gnome-screenshot "${args[@]}" -c # no way to tell: no notification
-        fi
         shot="${XDG_RUNTIME_DIR:-/tmp}/mx4-screenshot.png"
         rm -f "${shot}"
-        gnome-screenshot "${args[@]}" -f "${shot}"
-        [ -s "${shot}" ] || exit 0 # cancelled
-        copy_png "${shot}" || exit 1
+        if [ "${TOOL}" = cinnamon-screenshot ]; then
+            # Cinnamon puts the shot on the clipboard itself (-c, with -f
+            # since Cinnamon 6.8.5); the file is for the notification.
+            cinnamon-screenshot "${args[@]}" -c -f "${shot}"
+            status=$?
+            [ -s "${shot}" ] || no_shot "${status}"
+        else
+            if [ -z "$(clipboard_tool)" ]; then
+                exec gnome-screenshot "${args[@]}" -c # no way to tell: no notification
+            fi
+            gnome-screenshot "${args[@]}" -f "${shot}"
+            status=$?
+            [ -s "${shot}" ] || no_shot "${status}"
+            copy_png "${shot}" || exit 1
+        fi
         notify "Screenshot copied" "Paste it wherever you need it." "${shot}"
         exit 0
     fi
     dir="$(save_dir)"
     shot="${dir}/$(shot_name "${dir}")"
-    gnome-screenshot "${args[@]}" -f "${shot}"
-    [ -s "${shot}" ] || exit 0 # cancelled
+    "${TOOL}" "${args[@]}" -f "${shot}"
+    status=$?
+    [ -s "${shot}" ] || no_shot "${status}"
     notify "Screenshot saved" "$(basename "${shot}")" "${shot}" "${shot}"
     exit 0
 fi
