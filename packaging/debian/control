@@ -10,6 +10,7 @@ Build-Depends: debhelper-compat (= 13),
                qt6-base-dev,
                qt6-declarative-dev,
                liblayershellqtinterface-dev,
+               libxcb1-dev,
                python3 (>= 3.11)
 Standards-Version: 4.6.2
 Homepage: https://github.com/Boccolarg/mx-master-4-linux-desktop

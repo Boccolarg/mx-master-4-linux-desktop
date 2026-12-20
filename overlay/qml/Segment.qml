@@ -20,6 +20,9 @@ Item {
     property bool group: false
     property bool open: false
     property bool submenu: false
+    // A Window switcher slot for the window the ring was opened over: a dot
+    // by its outer edge.
+    property bool current: false
     property string label: ""
     property string iconName: ""
     // Fill alpha of the wedge ([radial] opacity; 1.0 = solid) and the opacity
@@ -65,7 +68,7 @@ Item {
         property real edgeWidth: seg.highlighted ? 2.5 : 1.0
         // The group arc or the sub-ring chevron: dim at rest, bright when the
         // slot is highlighted (or its fan is open).
-        property real marker: !(seg.group || seg.submenu)
+        property real marker: !(seg.group || seg.submenu || seg.current)
                               ? 0 : (seg.open || seg.highlighted ? 1 : 0.6)
         onMarkerChanged: requestPaint()
         Behavior on fill { ColorAnimation { duration: 120 } }
@@ -112,6 +115,18 @@ Item {
             if (marker > 0) {
                 const mid = (a0 + a1) / 2;
                 ctx.beginPath();
+                if (seg.current) {
+                    // A dot by the outer edge: "you are here".
+                    const r = seg.outerRadius - 10 * seg.s;
+                    ctx.arc(seg.centerX + r * Math.cos(mid),
+                            seg.centerY + r * Math.sin(mid),
+                            3.5 * seg.s, 0, 2 * Math.PI, false);
+                    ctx.fillStyle = seg.highlighted
+                        ? "rgba(255,255,255," + marker + ")"
+                        : "rgba(137,180,250," + marker + ")";
+                    ctx.fill();
+                    return;
+                }
                 if (seg.group) {
                     // A short arc along the outer edge, centred on the wedge.
                     const half = (a1 - a0) * 0.18;

@@ -59,7 +59,7 @@ case "$PM" in
         REQ=(python3 python3-dbus python3-gi python3-gi-cairo python3-xlib
              gir1.2-gtk-3.0
              cmake ninja-build g++ pkg-config
-             qt6-base-dev qt6-declarative-dev)
+             qt6-base-dev qt6-declarative-dev libxcb1-dev)
         # The QtQml / Templates runtime modules are only *Recommends* of the
         # QtQuick ones, so --no-install-recommends skips them and the overlay
         # then fails at runtime ("QtQml.WorkerScript is not installed").
@@ -75,14 +75,14 @@ case "$PM" in
     dnf)
         REQ=(python3 python3-dbus python3-gobject python3-xlib gtk3
              cmake ninja-build gcc-c++ extra-cmake-modules
-             qt6-qtbase-devel qt6-qtdeclarative-devel)
+             qt6-qtbase-devel qt6-qtdeclarative-devel libxcb-devel)
         OPT=(layer-shell-qt-devel)
         PM_INSTALL="$SUDO dnf install -y"
         ;;
     pacman)
         REQ=(python python-dbus python-gobject python-cairo python-xlib gtk3
              cmake ninja extra-cmake-modules gcc
-             qt6-base qt6-declarative)
+             qt6-base qt6-declarative libxcb)
         OPT=(layer-shell-qt)
         PM_UPDATE="$SUDO pacman -Sy --noconfirm"
         PM_INSTALL="$SUDO pacman -S --needed --noconfirm"
@@ -91,7 +91,7 @@ case "$PM" in
         REQ=(python3-dbus-python python3-gobject python3-gobject-cairo
              python3-python-xlib typelib-1_0-Gtk-3_0
              cmake ninja extra-cmake-modules gcc-c++
-             qt6-base-devel qt6-declarative-devel)
+             qt6-base-devel qt6-declarative-devel libxcb-devel)
         OPT=(layer-shell-qt-devel)
         PM_INSTALL="$SUDO zypper --non-interactive install --no-recommends"
         ;;

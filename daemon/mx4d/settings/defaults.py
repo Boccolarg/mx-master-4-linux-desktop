@@ -26,9 +26,11 @@ from .model import (
     DEFAULT_RING,
     MEDIA_RING,
     MEDIA_STYLE,
+    OPEN_WINDOWS_RING,
     POWER_RING,
     SCREENSHOT_RING,
     WINDOW_RING,
+    WINDOWS_STYLE,
     WORKSPACE_RING,
     Ring,
     Slot,
@@ -355,9 +357,23 @@ def workspace_ring(has_icon: Optional[Has] = None) -> Ring:
     )
 
 
+def open_windows_ring() -> Ring:
+    """The Window switcher: no slots of its own, the open windows fill it when
+    it is shown. Its center, when it opens on its own (a hold, an app's ring),
+    shows every window of this workspace."""
+    return Ring(
+        OPEN_WINDOWS_RING,
+        center=Slot(
+            "windows", "All windows", "view-multiple-objects", "mx4-workspace windows"
+        ),
+        slots=[],
+        style=WINDOWS_STYLE,
+    )
+
+
 def builtin_sub_ring(ring_id: str, has_icon: Optional[Has] = None) -> Optional[Ring]:
-    """The built-in ring with this id (media, screenshot, window, power,
-    workspaces), else None."""
+    """The built-in ring with this id (media, screenshot, window, open-windows,
+    power, workspaces), else None."""
     if ring_id == MEDIA_RING:
         return media_ring(has_icon)
     if ring_id == SCREENSHOT_RING:
@@ -368,4 +384,6 @@ def builtin_sub_ring(ring_id: str, has_icon: Optional[Has] = None) -> Optional[R
         return power_ring()
     if ring_id == WORKSPACE_RING:
         return workspace_ring(has_icon)
+    if ring_id == OPEN_WINDOWS_RING:
+        return open_windows_ring()
     return None

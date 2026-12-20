@@ -22,8 +22,11 @@ from mx4d.settings.model import (
     ACTION_SUBMENU,
     BUILTIN_RINGS,
     DEFAULT_RING,
+    DYNAMIC_RINGS,
     MEDIA_ACTIONS,
     MEDIA_RING,
+    OPEN_WINDOWS_GROUP,
+    OPEN_WINDOWS_RING,
     POWER_ACTIONS,
     POWER_RING,
     RING_SIZES,
@@ -32,6 +35,7 @@ from mx4d.settings.model import (
     SCREENSHOT_RING,
     WINDOW_ACTIONS,
     WINDOW_RING,
+    WINDOWS_STYLE,
     WORKSPACE_ACTIONS,
     WORKSPACE_RING,
     SettingsDoc,
@@ -154,6 +158,7 @@ def test_rings_load(tmp_path):
         MEDIA_RING,
         SCREENSHOT_RING,
         WINDOW_RING,
+        OPEN_WINDOWS_RING,
         POWER_RING,
         WORKSPACE_RING,
         "vscode",
@@ -193,6 +198,27 @@ def test_settings_strings_have_no_nul():
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 assert "\x00" not in node.value, f"{path.name}:{node.lineno}"
+
+
+def test_window_switcher(tmp_path):
+    # Filled with the open windows when shown: a Built-in group with only its
+    # ring, no slots of its own, never offered for editing or as a Submenu.
+    doc, _ = _doc(tmp_path)
+    ring = builtin_sub_ring(OPEN_WINDOWS_RING)
+    assert ring.slots == [] and ring.style == WINDOWS_STYLE
+    assert ring.center.command == "mx4-workspace windows"
+    assert OPEN_WINDOWS_RING in BUILTIN_RINGS and OPEN_WINDOWS_RING in DYNAMIC_RINGS
+    assert OPEN_WINDOWS_GROUP.actions == {} and OPEN_WINDOWS_GROUP.programs == ()
+    assert OPEN_WINDOWS_RING not in doc.submenu_targets(DEFAULT_RING)
+    assert ring_name(OPEN_WINDOWS_RING) == "Window switcher"
+    slot = Slot(submenu=OPEN_WINDOWS_RING)
+    assert slot.action == ACTION_SUBMENU
+    assert describe(slot) == "Opens the Window switcher"
+    slot.expand = True
+    assert describe(slot) == "Shows the open windows around the ring"
+    # A [radial:open-windows] section (its own center) is still a switcher.
+    doc, _ = _doc(tmp_path, CONFIG + "\n[radial:open-windows]\ncenter/label = Mine\n")
+    assert doc.ring(OPEN_WINDOWS_RING).style == WINDOWS_STYLE
 
 
 def test_media_ring_is_built_in_until_saved(tmp_path):
@@ -397,7 +423,14 @@ def test_app_rings(tmp_path):
     assert "antigravity-ide" not in doc.app_rings()
     doc.delete_ring("vscode")
     assert doc.ring_ids() == [DEFAULT_RING, *BUILTIN_RINGS]
-    assert BUILTIN_RINGS == ("media", "screenshot", "window", "power", "workspaces")
+    assert BUILTIN_RINGS == (
+        "media",
+        "screenshot",
+        "window",
+        "open-windows",
+        "power",
+        "workspaces",
+    )
     assert doc.app_rings() == {}
     assert doc.new_ring_id("Visual Studio Code") == "visual-studio-code"
     doc.set_ring(doc.ring("visual-studio-code"))

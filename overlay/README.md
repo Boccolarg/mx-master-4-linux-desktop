@@ -224,6 +224,11 @@ plugin (the Kando approach); that is deliberately out of scope for v1.
   play-pause/next/previous/seek/raise.
 - `src/VolumeController.{h,cpp}` — the default output's volume and mute for the
   media ring's gauge, through `wpctl` or `pactl`.
+- `src/WindowList.{h,cpp}` — the open windows for the Window switcher ring
+  (`open-windows`), read from the X server through Qt's xcb connection (EWMH),
+  and activating the one picked; the rules (app, label, monitor) are in
+  `common/OpenWindows.h`. Needs `libxcb1-dev` to build; without it that ring
+  stays empty.
 - `qml/RadialMenu.qml`, `qml/Segment.qml` — the ring (wedges painted on a
   `Canvas`, drawn through one multisampled layer), center hub, highlight,
   animations, pointer/keyboard input.

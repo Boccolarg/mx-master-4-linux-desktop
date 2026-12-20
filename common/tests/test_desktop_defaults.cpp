@@ -300,6 +300,17 @@ int main(int argc, char **argv)
         "yes");
     check("workspaces center action", center.argv.join(' '),
         "mx4-workspace overview");
+    // The Window switcher: no slots of its own (the open windows fill it).
+    check("open-windows is built in",
+        builtinSubRing("open-windows", env, &center, &segments, &style) ? "yes"
+                                                                        : "no",
+        "yes");
+    check("open-windows has no slots", QString::number(segments.size()), "0");
+    check("open-windows style", style, "windows");
+    check("open-windows center action", center.argv.join(' '),
+        "mx4-workspace windows");
+    check("open-windows is a sub-ring id",
+        isBuiltinSubRing("open-windows") ? "yes" : "no", "yes");
     check("other ids are not",
         builtinSubRing("vscode", env, &center, &segments, &style) ? "yes"
                                                                   : "no",

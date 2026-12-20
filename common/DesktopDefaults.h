@@ -182,6 +182,13 @@ inline QStringList windowCommand(const QString &verb)
 inline constexpr char kPowerRing[] = "power";
 inline constexpr char kWorkspaceRing[] = "workspaces";
 
+// The built-in Window switcher ring ("submenu = open-windows"): filled, each
+// time it opens, with the windows on this workspace and this monitor (see
+// common/OpenWindows.h); picking one brings it forward. "style = windows" in
+// a [radial:<id>] section makes any ring one; only its center is configured.
+inline constexpr char kOpenWindowsRing[] = "open-windows";
+inline constexpr char kWindowsStyle[] = "windows";
+
 // Power actions, run by the mx4-power helper (log out, restart and shut down
 // always ask first). Keep in step with POWER_ACTIONS in settings/model.py
 // and packaging/bin/mx4-power.
@@ -524,6 +531,15 @@ inline Slot workspaceCenter()
         workspaceCommand(QStringLiteral("overview"))};
 }
 
+// The Window switcher's center when it opens on its own (a hold, an app's
+// ring): every window of this workspace, side by side.
+inline Slot openWindowsCenter()
+{
+    return {QStringLiteral("windows"), QStringLiteral("All windows"),
+        QStringLiteral("view-multiple-objects"),
+        workspaceCommand(QStringLiteral("windows"))};
+}
+
 // The Workspaces ring, clockwise from 12 o'clock: the overview on top, the
 // workspace to each side, taking the window along on the upper diagonals,
 // the windows of this workspace at the bottom, then a new workspace and the
@@ -592,6 +608,12 @@ inline bool builtinSubRing(const QString &id, const Environment &env,
         style->clear();
         return true;
     }
+    if (id == QLatin1String(kOpenWindowsRing)) {
+        *center = openWindowsCenter();
+        segments->clear(); // the open windows, when it is shown
+        *style = QString::fromLatin1(kWindowsStyle);
+        return true;
+    }
     return false;
 }
 
@@ -600,7 +622,8 @@ inline bool isBuiltinSubRing(const QString &id)
     return id == QLatin1String(kMediaRing)
         || id == QLatin1String(kScreenshotRing)
         || id == QLatin1String(kWindowRing) || id == QLatin1String(kPowerRing)
-        || id == QLatin1String(kWorkspaceRing);
+        || id == QLatin1String(kWorkspaceRing)
+        || id == QLatin1String(kOpenWindowsRing);
 }
 
 // argv as one config.ini "command" string that QProcess::splitCommand turns

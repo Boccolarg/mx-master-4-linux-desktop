@@ -151,10 +151,14 @@ Rectangle {
                 s: root.s
                 group: modelData.group === true
                 submenu: modelData.submenu === true
+                current: modelData.current === true
                 open: Radial.expandedIndex === index
                 fillAlpha: ringOpacity
+                // Dimmed: a media action with nothing to act on, a minimized
+                // window.
                 contentOpacity: root.contentOpacity
                                 * (root.verbEnabled(modelData.verb) ? 1.0 : 0.4)
+                                * (modelData.minimized === true ? 0.55 : 1.0)
             }
         }
 
@@ -199,9 +203,11 @@ Rectangle {
                     label: modelData.label
                     iconName: modelData.icon
                     submenu: modelData.submenu === true
+                    current: modelData.current === true
                     highlighted: Radial.childHighlightedIndex === index
                     fillAlpha: Math.max(ringOpacity, 0.9)
                     contentOpacity: root.contentOpacity
+                                    * (modelData.minimized === true ? 0.55 : 1.0)
                     opacity: fan.progress
                 }
             }
@@ -445,6 +451,17 @@ Rectangle {
                 onClicked: Radial.runMediaAction("raise")
             }
         }
+    }
+
+    // An empty Window switcher: say why there is nothing to pick.
+    Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: root.cy + root.innerRadius + 18 * root.s
+        visible: Radial.windowsMode && Radial.segments.length === 0
+        opacity: root.openProgress * 0.9
+        text: "No windows on this screen"
+        color: "white"
+        font.pixelSize: 14 * root.s
     }
 
     // Flick-mode hint: shown only when the ring is steered by a thumb-slide.

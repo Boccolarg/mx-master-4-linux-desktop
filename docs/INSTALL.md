@@ -147,7 +147,7 @@ KWin script. It never deletes an autostart entry that is not ours.
 
 ```bash
 sudo apt install python3 python3-dbus python3-gi python3-xlib \
-  qt6-base-dev qt6-declarative-dev liblayershellqtinterface-dev \
+  qt6-base-dev qt6-declarative-dev liblayershellqtinterface-dev libxcb1-dev \
   cmake ninja-build g++   # extra-cmake-modules is OPTIONAL — omit it on
                           # Ubuntu 24.04 / Debian bookworm to avoid an ECM+Qt6
                           # versionless-target conflict; CMake falls back to

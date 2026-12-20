@@ -14,6 +14,7 @@
 #include <QScreen>
 #include <QtGlobal>
 #include <QTimer>
+#include <QUrl>
 
 #ifdef Q_OS_LINUX
 #include <sys/prctl.h>
@@ -29,6 +30,7 @@
 #include "RawIni.h"
 #include "RingSize.h"
 #include "VolumeController.h"
+#include "WindowList.h"
 
 Q_LOGGING_CATEGORY(lcMain, "mx4.main", QtInfoMsg)
 
@@ -49,6 +51,8 @@ constexpr int kVolumeStepPct = 5;
 // Falls back to a transparent pixmap when the icon is absent, so QML never
 // shows a broken-image box and never crashes. With a tint ([radial]
 // icon_color), flat single-colour icons are painted in it (IconTint.h).
+// Two more kinds, for the Window switcher's apps: an absolute path (an app's
+// Icon= file) and "x11-window:<id>" (a window's own icon, WindowList.h).
 class ThemeIconProvider : public QQuickImageProvider
 {
 public:
@@ -61,8 +65,27 @@ public:
                           const QSize &requestedSize) override
     {
         const int dim = requestedSize.width() > 0 ? requestedSize.width() : 48;
-        QIcon icon = QIcon::fromTheme(id);
-        QPixmap pm = icon.isNull() ? QPixmap() : icon.pixmap(QSize(dim, dim));
+        quint32 window = 0;
+        QPixmap pm;
+        if (windowlist::parseIconId(id, &window)) {
+            const QImage image = windowlist::windowIcon(window, dim);
+            if (!image.isNull()) {
+                pm = QPixmap::fromImage(image.scaled(
+                    dim, dim, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            }
+            if (size) {
+                *size = pm.isNull() ? QSize(dim, dim) : pm.size();
+            }
+            if (pm.isNull()) {
+                pm = QPixmap(dim, dim);
+                pm.fill(Qt::transparent);
+            }
+            return pm; // an app's logo: never tinted
+        }
+        const QString path = QUrl::fromPercentEncoding(id.toUtf8());
+        QIcon icon = path.startsWith(QLatin1Char('/')) ? QIcon(path)
+                                                       : QIcon::fromTheme(id);
+        pm = icon.isNull() ? QPixmap() : icon.pixmap(QSize(dim, dim));
         if (pm.isNull()) {
             pm = QPixmap(dim, dim);
             pm.fill(Qt::transparent);
@@ -290,6 +313,9 @@ int main(int argc, char *argv[])
         if (view) {
             hideView();
         }
+        // The window the ring opens over, before the ring takes the focus (a
+        // Window switcher marks it).
+        windowlist::noteActiveWindow();
         // Reload config each show so live edits land without a restart. The
         // menu id selects the [radial:<id>] section (falls back to [radial]).
         MenuConfig fresh(menuId.isEmpty() ? QStringLiteral("default") : menuId);
@@ -323,6 +349,14 @@ int main(int argc, char *argv[])
             QTimer::singleShot(120, &app, &QGuiApplication::quit);
         }
     });
+
+    // A window picked in a Window switcher: queued, so it is brought forward
+    // after the ring has hidden (the dismiss above runs first) and the focus
+    // does not fall back to the window the ring was opened over.
+    QObject::connect(
+        controller, &RadialController::windowActivationRequested, &app,
+        [](uint windowId) { windowlist::activate(windowId); },
+        Qt::QueuedConnection);
 
     // --- D-Bus Overlay service (skipped in demo for standalone runnability) -
     if (!demo) {
@@ -418,6 +452,9 @@ int main(int argc, char *argv[])
                                << "waiting for Show()";
             }
         }
+        // Read the installed apps while idle, so the first Window switcher
+        // ring opens without that wait.
+        QTimer::singleShot(2000, &app, [] { windowlist::warmUp(); });
     }
 
     // --- run --------------------------------------------------------------

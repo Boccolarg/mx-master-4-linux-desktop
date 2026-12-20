@@ -237,6 +237,19 @@ shortcut for each action (read from its settings, so tiling is Cinnamon's own an
 rebound shortcut still works); actions without a shortcut go to the window manager
 directly through `wmctrl`. On Plasma it runs KWin's own shortcuts.
 
+### Window switcher
+
+The **Window switcher** (`submenu = open-windows`, or a *Built-in* slot set to **Open
+windows**) fills itself, each time it opens, with the windows open on the current
+workspace and on the screen the pointer is on, in the taskbar's order (at most 12). Pick
+one to switch to it; a minimized one comes back. Each wedge shows the app's icon and name,
+or the window's title when the app has several windows there. A dot marks the window you
+opened the ring over, and minimized windows are dimmed. With `N/expand = true` the windows
+fan out around the main ring (a group); as the ring a hold opens (`[trigger] hold_menu =
+open-windows`), its center shows every window of the workspace (Cinnamon's Scale). It needs
+X11: the overlay reads the windows from the X server (EWMH) and asks the window manager to
+activate the one you pick.
+
 ### Power
 
 The **Power** ring (`submenu = power`, the built-in ring's **Power** slot): **Lock** on top,

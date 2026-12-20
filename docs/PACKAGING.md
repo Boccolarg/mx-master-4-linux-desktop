@@ -56,7 +56,7 @@ Packaging lives in `packaging/debian/`. Targets **Debian 12+ (bookworm/trixie) a
 ```sh
 # Build and install the .deb from source (Debian 12+/Ubuntu 24.04+):
 sudo apt update
-sudo apt install -y build-essential devscripts debhelper cmake ninja-build pkg-config qt6-base-dev qt6-declarative-dev liblayershellqtinterface-dev python3
+sudo apt install -y build-essential devscripts debhelper cmake ninja-build pkg-config qt6-base-dev qt6-declarative-dev liblayershellqtinterface-dev libxcb1-dev python3
 cd mx-master-4-linux-desktop
 cp -r packaging/debian debian
 dpkg-buildpackage -us -uc -b
@@ -77,7 +77,8 @@ the packaging corrections below).
 Package names were cross-checked against the live Debian package database.
 
 - **Build-Depends:** `build-essential`, `debhelper`, `cmake`, `ninja-build`, `pkg-config`,
-  `qt6-base-dev`, `qt6-declarative-dev`, `liblayershellqtinterface-dev`, `python3`.
+  `qt6-base-dev`, `qt6-declarative-dev`, `liblayershellqtinterface-dev`, `libxcb1-dev` (the
+  Window switcher ring reads the open windows over xcb), `python3`.
 - **Runtime Depends:** `python3` + `python3-dbus`, `python3-gi`, `python3-gi-cairo`,
   `gir1.2-gtk-3.0` (the `mx4-config` settings window is Python + GTK 3), `python3-xlib`; the
   overlay's QML modules including `qml6-module-qtquick-templates`; `dbus-bin | dbus` (`dbus-send` lives in `dbus-bin` on trixie, `dbus`
