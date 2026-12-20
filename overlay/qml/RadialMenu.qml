@@ -134,7 +134,8 @@ Rectangle {
                 // are 0 deg = 3 o'clock, CW positive in screen space, so we
                 // rotate by -90 and gap slightly for separation.
                 property real n: rep.count
-                property real gap: 3
+                // No gap for a ring's only slot: it is the whole ring.
+                property real gap: n > 1 ? 3 : 0
                 startAngle: (-90 - (360 / n) / 2) + index * (360 / n) + gap / 2
                 sweep: (360 / n) - gap
                 // Play/Pause and Mute say what a click will do now.
@@ -151,10 +152,14 @@ Rectangle {
                 s: root.s
                 group: modelData.group === true
                 submenu: modelData.submenu === true
+                current: modelData.current === true
                 open: Radial.expandedIndex === index
                 fillAlpha: ringOpacity
+                // Dimmed: a media action with nothing to act on, a minimized
+                // window.
                 contentOpacity: root.contentOpacity
                                 * (root.verbEnabled(modelData.verb) ? 1.0 : 0.4)
+                                * (modelData.minimized === true ? 0.55 : 1.0)
             }
         }
 
@@ -199,9 +204,11 @@ Rectangle {
                     label: modelData.label
                     iconName: modelData.icon
                     submenu: modelData.submenu === true
+                    current: modelData.current === true
                     highlighted: Radial.childHighlightedIndex === index
                     fillAlpha: Math.max(ringOpacity, 0.9)
                     contentOpacity: root.contentOpacity
+                                    * (modelData.minimized === true ? 0.55 : 1.0)
                     opacity: fan.progress
                 }
             }
@@ -447,6 +454,17 @@ Rectangle {
         }
     }
 
+    // An empty Window switcher: say why there is nothing to pick.
+    Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: root.cy + root.innerRadius + 18 * root.s
+        visible: Radial.windowsMode && Radial.segments.length === 0
+        opacity: root.openProgress * 0.9
+        text: "No windows on this screen"
+        color: "white"
+        font.pixelSize: 14 * root.s
+    }
+
     // Flick-mode hint: shown only when the ring is steered by a thumb-slide.
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -467,7 +485,7 @@ Rectangle {
         id: tracker
         anchors.fill: parent
         hoverEnabled: true
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
 
         // Dragging along the volume gauge (a media ring only).
         property bool draggingVolume: false
@@ -543,6 +561,15 @@ Rectangle {
             }
             if (mouse.button === Qt.RightButton) {
                 Radial.back();
+                return;
+            }
+            // Middle-click: close the window under the pointer (a Window
+            // switcher, in the ring or in a fan), then highlight what is
+            // under the pointer now.
+            if (mouse.button === Qt.MiddleButton) {
+                feed(mouse.x, mouse.y);
+                Radial.closeHighlighted();
+                feed(mouse.x, mouse.y);
                 return;
             }
             // A click on an open group's fan picks from it. A click outside

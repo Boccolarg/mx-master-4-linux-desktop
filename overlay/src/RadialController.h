@@ -35,6 +35,9 @@ class RadialController : public QObject
     Q_PROPERTY(bool mediaMode READ mediaMode NOTIFY menuChanged)
     // The center's media action ("play-pause", ...), or "" when it has none.
     Q_PROPERTY(QString centerVerb READ centerVerb NOTIFY menuChanged)
+    // True while a Window switcher ring ("style = windows") is shown: its
+    // slots are the open windows (QML says so when there are none).
+    Q_PROPERTY(bool windowsMode READ windowsMode NOTIFY menuChanged)
     // An open group: the index of its slot (-1 = none), and its ring's slots,
     // fanned out around the ring beside it. childHighlightedIndex is the
     // highlighted one of those (-1 = none).
@@ -62,6 +65,7 @@ public:
     bool flickMode() const { return m_flickMode; }
     bool mediaMode() const { return m_mediaMode; }
     QString centerVerb() const { return m_center.mediaVerb; }
+    bool windowsMode() const { return m_windowsMode; }
     int expandedIndex() const { return m_expandedIndex; }
     QVariantList childSegments() const { return m_childSegments; }
     int childHighlightedIndex() const { return m_childHighlighted; }
@@ -83,6 +87,11 @@ public slots:
 
     // Fold an open group's fan away (a click outside it, right-click).
     void collapse();
+
+    // Middle-click: close the highlighted window of a Window switcher (in the
+    // ring or in an open fan). Its slot goes at once and the ring stays open,
+    // so several can be closed in a row. Anything else: nothing.
+    void closeHighlighted();
 
     // Keyboard navigation (arrow keys / tab).
     void highlightNext();
@@ -133,6 +142,11 @@ signals:
     // A media action picked in a media ring, run inside the overlay (main
     // wires it to the MPRIS and volume controllers).
     void mediaActionRequested(const QString &verb);
+    // A window picked in a Window switcher ring; main brings it forward once
+    // the ring has closed.
+    void windowActivationRequested(uint windowId);
+    // A window middle-clicked in a Window switcher: main asks it to close.
+    void windowCloseRequested(uint windowId);
 
 private:
     void setHighlightedIndex(int idx);
@@ -161,6 +175,7 @@ private:
     bool m_pointerEngaged = false;
     bool m_flickMode = false;       // steered by thumb-slide, not the pointer
     bool m_mediaMode = false;       // the shown ring is a media ring
+    bool m_windowsMode = false;     // the shown ring is a Window switcher
     int m_expandedIndex = -1;       // the open group's slot (-1 = none)
     QVector<MenuItem> m_children;   // its ring's slots, fanned out
     QVariantList m_childSegments;   // QML mirror of m_children

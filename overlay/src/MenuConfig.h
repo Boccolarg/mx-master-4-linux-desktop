@@ -15,6 +15,7 @@ class RawIni;
  *   "command" -> launch argv with QProcess (no shell, injection-free);
  *   "submenu" -> open the nested menu named submenuId (drill down a ring);
  *   "back"    -> return to the parent menu (the center of any sub-ring);
+ *   "window"  -> bring the open window windowId forward (Window switcher);
  *   "noop"    -> do nothing (an empty/placeholder slot).
  * A command that runs the mx4-media helper also carries its mediaVerb
  * ("next", "volume-up", ...): a media ring runs those inside the overlay.
@@ -31,6 +32,11 @@ struct MenuItem
     // A submenu slot with "expand = true": a group. Its ring's slots fan out
     // around this ring next to it, instead of replacing this ring.
     bool expand = false;
+    // A Window switcher slot: its window, whether the ring was opened over it,
+    // and whether it is minimized.
+    quint32 windowId = 0;
+    bool current = false;
+    bool minimized = false;
 };
 
 /**
@@ -67,6 +73,10 @@ struct MenuItem
  * the built-in Media controls ring when that section is absent; likewise
  * "screenshot" and "window" and their built-in rings
  * (defaults::builtinSubRing).
+ *
+ * Window switcher rings: "style = windows" (the built-in "open-windows" ring)
+ * fills the ring, each time it loads, with the windows open on this workspace
+ * and the pointer's monitor; only its center comes from the config.
  */
 class MenuConfig
 {
@@ -85,9 +95,10 @@ public:
     // The ring segments, in clockwise order starting at 12 o'clock.
     const QVector<MenuItem> &segments() const { return m_segments; }
 
-    // The ring's "style" key ("" or "media").
+    // The ring's "style" key ("", "media" or "windows").
     QString style() const { return m_style; }
     bool isMediaRing() const;
+    bool isWindowsRing() const;
 
     // Absolute path of the shared config file (may not exist).
     static QString configPath();
@@ -103,6 +114,8 @@ private:
     // A built-in sub-ring (media, screenshot, window) for m_menuId; false if
     // none.
     bool loadBuiltinSubRing();
+    // A Window switcher ring: its slots are the open windows.
+    void fillWithOpenWindows();
 
     QString m_menuId;
     QString m_style;

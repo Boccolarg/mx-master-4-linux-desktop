@@ -18,6 +18,7 @@ from .model import (
     ACTION_SUBMENU,
     BUILTIN_RINGS,
     DEFAULT_RING,
+    DYNAMIC_RINGS,
     GROUPS,
     MEDIA_GROUP,
     RING_SIZES,
@@ -326,7 +327,8 @@ class RingPage(Gtk.Box):
         self._updating = True
         self.ring_combo.remove_all()
         for ring_id in self.ctx.doc.ring_ids():
-            self.ring_combo.append(ring_id, self.ctx.ring_label(ring_id))
+            if ring_id not in DYNAMIC_RINGS:  # filled when shown: nothing to edit
+                self.ring_combo.append(ring_id, self.ctx.ring_label(ring_id))
         self.ring_combo.append(NEW_RING, "New ring…")
         self.ring_combo.set_active_id(self.ring_id)
         self._updating = False
@@ -334,7 +336,8 @@ class RingPage(Gtk.Box):
     def show_ring(self, ring_id: str) -> None:
         """Edit ``ring_id`` (called by the App rings page too)."""
         doc = self.ctx.doc
-        self.ring_id = ring_id if doc.has_ring(ring_id) else DEFAULT_RING
+        editable = doc.has_ring(ring_id) and ring_id not in DYNAMIC_RINGS
+        self.ring_id = ring_id if editable else DEFAULT_RING
         self.ring = doc.ring(self.ring_id)
         has_icon = Gtk.IconTheme.get_default().has_icon
         if self.ring_id == DEFAULT_RING and not self.ring.slots:

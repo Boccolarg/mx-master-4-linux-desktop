@@ -23,8 +23,27 @@ constexpr qreal kFlickMinMag = 120.0;
 // detached child stays in the service's cgroup, and stopping or restarting the
 // service kills it (KillMode=control-group): every app opened from the ring
 // would die with the overlay. Launch through `systemd-run --user --scope`
-// instead, so each app gets its own scope in app.slice, like a desktop launcher.
-// Returns the program + arguments to hand to QProcess::startDetached.
+// instead, so each app gets its own scope in app.slice, like a desktop
+// launcher. Returns the program + arguments to hand to QProcess::startDetached.
+// A slot as QML reads it (Radial.segments / Radial.childSegments).
+QVariantMap segmentMap(const MenuItem &item)
+{
+    QVariantMap m;
+    m.insert(QStringLiteral("id"), item.id);
+    m.insert(QStringLiteral("label"), item.label);
+    m.insert(QStringLiteral("icon"), item.iconName);
+    m.insert(QStringLiteral("verb"), item.mediaVerb);
+    m.insert(QStringLiteral("group"), item.expand);
+    // A slot that opens another ring (drills in), not a group.
+    m.insert(QStringLiteral("submenu"),
+        item.actionType == QLatin1String("submenu") && !item.expand);
+    // A Window switcher slot: the window the ring was opened over, and
+    // minimized windows.
+    m.insert(QStringLiteral("current"), item.current);
+    m.insert(QStringLiteral("minimized"), item.minimized);
+    return m;
+}
+
 QStringList launchArgv(const QString &program, const QStringList &args)
 {
     if (!qEnvironmentVariableIsSet("INVOCATION_ID")) {
@@ -74,6 +93,7 @@ void RadialController::applyMenu(const MenuConfig &config, bool asSubmenu)
     // In every sub-ring the center hub becomes "Back" (return to the parent);
     // at the root it is the configured center action.
     m_mediaMode = config.isMediaRing();
+    m_windowsMode = config.isWindowsRing();
     m_center = asSubmenu
         ? MenuItem {QStringLiteral("back"), QStringLiteral("Back"),
               QStringLiteral("go-previous"), QStringLiteral("back"), {}, {}}
@@ -84,16 +104,7 @@ void RadialController::applyMenu(const MenuConfig &config, bool asSubmenu)
     m_segments.clear();
     m_segments.reserve(m_items.size());
     for (const MenuItem &item : m_items) {
-        QVariantMap m;
-        m.insert(QStringLiteral("id"), item.id);
-        m.insert(QStringLiteral("label"), item.label);
-        m.insert(QStringLiteral("icon"), item.iconName);
-        m.insert(QStringLiteral("verb"), item.mediaVerb);
-        m.insert(QStringLiteral("group"), item.expand);
-        // A slot that opens another ring (drills in), not a group.
-        m.insert(QStringLiteral("submenu"),
-            item.actionType == QLatin1String("submenu") && !item.expand);
-        m_segments.push_back(m);
+        m_segments.push_back(segmentMap(item));
     }
 
     m_highlightedIndex = -1;
@@ -128,14 +139,7 @@ void RadialController::toggleExpansion(int index)
         // A fan holds one level: a group inside it opens its ring instead.
         child.expand = false;
         m_children.push_back(child);
-        QVariantMap m;
-        m.insert(QStringLiteral("id"), child.id);
-        m.insert(QStringLiteral("label"), child.label);
-        m.insert(QStringLiteral("icon"), child.iconName);
-        m.insert(QStringLiteral("verb"), child.mediaVerb);
-        m.insert(QStringLiteral("submenu"),
-            child.actionType == QLatin1String("submenu"));
-        m_childSegments.push_back(m);
+        m_childSegments.push_back(segmentMap(child));
     }
     qCInfo(lcRadial) << "open group" << group.id << "->" << group.submenuId
                      << m_children.size() << "slots";
@@ -155,6 +159,50 @@ void RadialController::collapse()
     qCInfo(lcRadial) << "fold group";
     clearExpansion();
     emit expansionChanged();
+    emit highlightChanged();
+}
+
+void RadialController::closeHighlighted()
+{
+    const auto isWindow = [](const MenuItem &item) {
+        return item.actionType == QLatin1String("window") && item.windowId != 0;
+    };
+    // An open fan's slot first, then the ring's.
+    if (m_childHighlighted >= 0 && m_childHighlighted < m_children.size()) {
+        const MenuItem item = m_children.at(m_childHighlighted);
+        if (!isWindow(item)) {
+            return;
+        }
+        qCInfo(lcRadial) << "close window" << item.id << item.label;
+        emit windowCloseRequested(item.windowId);
+        m_children.removeAt(m_childHighlighted);
+        m_childSegments.removeAt(m_childHighlighted);
+        m_childHighlighted = -1;
+        if (m_haptics) {
+            m_haptics->tick();
+        }
+        if (m_children.isEmpty()) {
+            collapse();
+            return;
+        }
+        emit expansionChanged();
+        emit highlightChanged();
+        return;
+    }
+    if (m_highlightedIndex < 0 || m_highlightedIndex >= m_items.size()
+        || !isWindow(m_items.at(m_highlightedIndex))) {
+        return;
+    }
+    const MenuItem item = m_items.at(m_highlightedIndex);
+    qCInfo(lcRadial) << "close window" << item.id << item.label;
+    emit windowCloseRequested(item.windowId);
+    m_items.removeAt(m_highlightedIndex);
+    m_segments.removeAt(m_highlightedIndex);
+    m_highlightedIndex = -1;
+    if (m_haptics) {
+        m_haptics->tick();
+    }
+    emit menuChanged();
     emit highlightChanged();
 }
 
@@ -295,6 +343,11 @@ void RadialController::highlightPrev()
 
 void RadialController::launch(const MenuItem &item)
 {
+    if (item.actionType == QLatin1String("window")) {
+        qCInfo(lcRadial) << "switch to window" << item.id << item.label;
+        emit windowActivationRequested(item.windowId);
+        return;
+    }
     if (item.actionType == QLatin1String("noop") || item.argv.isEmpty()) {
         qCDebug(lcRadial) << "no-op action" << item.id;
         return;

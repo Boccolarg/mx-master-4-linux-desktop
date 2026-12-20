@@ -55,6 +55,8 @@ def ring_size_of(value: str) -> str:
 
 
 MEDIA_STYLE = "media"
+# A Window switcher ring: its slots are the windows open when it is shown.
+WINDOWS_STYLE = "windows"
 APP_RINGS_SECTION = "app_rings"
 
 ACTION_APP = "app"
@@ -234,8 +236,35 @@ WORKSPACE_GROUP = ActionGroup(
     ),
     hint="Uses your desktop's own workspace actions and shortcuts.",
 )
-GROUPS = (MEDIA_GROUP, SCREENSHOT_GROUP, WINDOW_GROUP, POWER_GROUP, WORKSPACE_GROUP)
+# The Window switcher: filled, each time it opens, with the windows on this
+# workspace and monitor (the overlay's OpenWindows.h); picking one switches to
+# it. No actions of its own, only the ring. Keep the id in step with
+# kOpenWindowsRing in common/DesktopDefaults.h.
+OPEN_WINDOWS_RING = "open-windows"
+OPEN_WINDOWS_GROUP = ActionGroup(
+    id=OPEN_WINDOWS_RING,
+    label="Open windows",
+    programs=(),
+    actions={},
+    default_action="",
+    ring_label="Every window here (a ring)",
+    slot_label="Windows",
+    slot_icons=("view-multiple-objects", "preferences-system-windows"),
+    hint="Shows the windows open on this workspace and screen when the ring "
+    "opens; pick one to switch to it, middle-click one to close it. The dot "
+    "marks the one you are in.",
+)
+GROUPS = (
+    MEDIA_GROUP,
+    SCREENSHOT_GROUP,
+    WINDOW_GROUP,
+    OPEN_WINDOWS_GROUP,
+    POWER_GROUP,
+    WORKSPACE_GROUP,
+)
 BUILTIN_RINGS = tuple(group.id for group in GROUPS)
+# Rings filled when they are shown: nothing to edit in them.
+DYNAMIC_RINGS = (OPEN_WINDOWS_RING,)
 
 _SLOT_KEY = re.compile(r"^(\d+)/")
 
@@ -404,9 +433,13 @@ def describe(slot: Slot, app_name: Optional[str] = None) -> str:
     if action == ACTION_SUBMENU and slot.expand:
         if slot.submenu.strip() == MEDIA_RING:
             return "Shows the media controls around the ring"
+        if slot.submenu.strip() == OPEN_WINDOWS_RING:
+            return "Shows the open windows around the ring"
         return "Shows the %s ring around this one" % slot.submenu
     if action == ACTION_SUBMENU and slot.submenu.strip() == MEDIA_RING:
         return "Opens the media controls"
+    if action == ACTION_SUBMENU and slot.submenu.strip() == OPEN_WINDOWS_RING:
+        return "Opens the Window switcher"
     if action == ACTION_SUBMENU:
         return "Opens the %s ring" % slot.submenu
     if action == ACTION_SHORTCUT:
@@ -498,10 +531,10 @@ class SettingsDoc:
         if not self.parser.has_section(section):
             return ring
         get = lambda key, fb="": self.parser.get(section, key, fallback=fb)  # noqa: E731
-        # [radial:media] is a media ring unless its style says otherwise.
-        ring.style = (
-            get("style", MEDIA_STYLE if ring_id == MEDIA_RING else "").strip().lower()
-        )
+        # [radial:media] is a media ring, and [radial:open-windows] a Window
+        # switcher, unless its style says otherwise.
+        default_style = {MEDIA_RING: MEDIA_STYLE, OPEN_WINDOWS_RING: WINDOWS_STYLE}
+        ring.style = get("style", default_style.get(ring_id, "")).strip().lower()
         ring.center = Slot(
             id="center",
             label=get(
@@ -602,6 +635,8 @@ def ring_name(ring_id: str) -> str:
         return "Main ring"
     if ring_id == MEDIA_RING:
         return "Media controls"
+    if ring_id == OPEN_WINDOWS_RING:
+        return "Window switcher"
     return ring_id.replace("-", " ").replace("_", " ").capitalize() + " ring"
 
 
@@ -612,6 +647,7 @@ __all__ = [
     "ACTION_BUILTIN",
     "ActionGroup",
     "BUILTIN_RINGS",
+    "DYNAMIC_RINGS",
     "GROUPS",
     "MEDIA_GROUP",
     "ACTION_SHORTCUT",
@@ -623,6 +659,9 @@ __all__ = [
     "MEDIA_ACTIONS",
     "MEDIA_RING",
     "MEDIA_STYLE",
+    "WINDOWS_STYLE",
+    "OPEN_WINDOWS_RING",
+    "OPEN_WINDOWS_GROUP",
     "SCREENSHOT_ACTIONS",
     "SCREENSHOT_GROUP",
     "SCREENSHOT_RING",

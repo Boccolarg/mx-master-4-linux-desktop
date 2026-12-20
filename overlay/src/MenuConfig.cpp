@@ -2,6 +2,7 @@
 
 #include "DesktopDefaults.h"
 #include "RawIni.h"
+#include "WindowList.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -45,10 +46,31 @@ bool MenuConfig::isMediaRing() const
     return m_style == QLatin1String(defaults::kMediaStyle);
 }
 
+bool MenuConfig::isWindowsRing() const
+{
+    return m_style == QLatin1String(defaults::kWindowsStyle);
+}
+
 MenuConfig::MenuConfig(const QString &menuId)
     : m_menuId(menuId)
 {
     loadFromIniOrDefault();
+    if (isWindowsRing()) {
+        fillWithOpenWindows();
+    }
+}
+
+void MenuConfig::fillWithOpenWindows()
+{
+    m_segments.clear();
+    for (const windowlist::OpenWindow &w : windowlist::windowsHere()) {
+        MenuItem item {QStringLiteral("window-%1").arg(w.id), w.label, w.icon,
+            QStringLiteral("window"), {}};
+        item.windowId = w.id;
+        item.current = w.current;
+        item.minimized = w.minimized;
+        m_segments.push_back(item);
+    }
 }
 
 QString MenuConfig::configPath()
@@ -110,10 +132,15 @@ bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
         return ini.value(groupName, key, fallback);
     };
     const int count = value(QStringLiteral("count"), 0).toInt();
-    // [radial:media] is a media ring unless its "style" key says otherwise.
-    const bool mediaId = m_menuId == QLatin1String(defaults::kMediaRing);
-    m_style = value(QStringLiteral("style"),
-        mediaId ? QString::fromLatin1(defaults::kMediaStyle) : QString())
+    // [radial:media] is a media ring, and [radial:open-windows] a Window
+    // switcher, unless its "style" key says otherwise.
+    QString defaultStyle;
+    if (m_menuId == QLatin1String(defaults::kMediaRing)) {
+        defaultStyle = QString::fromLatin1(defaults::kMediaStyle);
+    } else if (m_menuId == QLatin1String(defaults::kOpenWindowsRing)) {
+        defaultStyle = QString::fromLatin1(defaults::kWindowsStyle);
+    }
+    m_style = value(QStringLiteral("style"), defaultStyle)
                   .toString()
                   .trimmed()
                   .toLower();
@@ -178,9 +205,9 @@ bool MenuConfig::loadFromGroup(const RawIni &ini, const QString &groupName)
         m_segments.push_back(item);
     }
 
-    if (m_segments.isEmpty()) {
+    if (m_segments.isEmpty() && !isWindowsRing()) {
         // Config had a center but no segments: keep the default ring so the
-        // menu is still useful.
+        // menu is still useful. (A Window switcher is filled when shown.)
         const MenuItem keepCenter = m_center;
         const QString keepStyle = m_style;
         if (!loadBuiltinSubRing()) {

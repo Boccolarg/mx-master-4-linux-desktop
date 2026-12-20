@@ -66,6 +66,8 @@ set(MX4_SOURCES
     src/MprisController.h
     src/VolumeController.cpp
     src/VolumeController.h
+    src/WindowList.cpp
+    src/WindowList.h
     qml/qml.qrc
 )
 
@@ -80,6 +82,20 @@ target_link_libraries(mx4-radial PRIVATE
     Qt6::Qml
     Qt6::Quick
     Qt6::DBus)
+
+# The Window switcher ring reads the open windows from the X server through
+# Qt's own xcb connection (libxcb1-dev). Without it that ring stays empty.
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(XCB QUIET IMPORTED_TARGET xcb)
+endif()
+if(XCB_FOUND)
+    target_link_libraries(mx4-radial PRIVATE PkgConfig::XCB)
+    target_compile_definitions(mx4-radial PRIVATE MX4_HAVE_XCB)
+    message(STATUS "mx4-radial: xcb found, Window switcher ring enabled")
+else()
+    message(WARNING "mx4-radial: xcb NOT found, the Window switcher ring stays empty")
+endif()
 
 if(LayerShellQt_FOUND)
     target_link_libraries(mx4-radial PRIVATE LayerShellQt::Interface)

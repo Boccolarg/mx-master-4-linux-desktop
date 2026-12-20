@@ -83,6 +83,7 @@ connection (and so it can hold a Wayland surface the daemon should not).
 | `RadialController` | QML-facing model: segments, highlight from pointer angle / keyboard, commit → launch |
 | `MprisController` | MPRIS2 client backing the media ring: finds the active player, exposes metadata/playback state/position and the player's name and icon to QML, drives play-pause/next/previous/seek/raise |
 | `VolumeController` | the default output's volume and mute for the media ring's gauge, through `wpctl` or `pactl` (asynchronous, rapid changes merged) |
+| `WindowList` | the open windows on this workspace and monitor for the Window switcher ring, read over Qt's xcb connection (EWMH, `_GTK_WORKAREAS_D<n>` for the monitors); activates the picked one with `_NET_ACTIVE_WINDOW`. The matching rules are in `common/OpenWindows.h` |
 | `MenuConfig` | load the `[radial]` menu from the shared INI (or a built-in default) |
 | `PlatformWindow` | backend setup: LayerShellQt (Wayland), at-cursor `Qt::Tool` (X11), or fallback |
 | `DaemonHaptics` | thin QtDBus client that asks the daemon to buzz on hover/commit |
